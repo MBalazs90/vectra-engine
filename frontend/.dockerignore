@@ -1,8 +1,0 @@
-src/
-public/
-.astro/
-.env
-.vscode/
-*.md
-tsconfig.json
-astro.config.mjs

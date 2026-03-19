@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Vectra Blog Engine - ECS Fargate Backend
+Description: Vectra Blog Engine - ECS Fargate Backend (no ALB, public IP + Cloudflare)
 
 Parameters:
   ClusterArn:
@@ -16,7 +16,7 @@ Parameters:
 
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
-    Description: Subnets for the Fargate tasks and ALB
+    Description: Public subnets for the Fargate task
 
   DesiredCount:
     Type: Number
@@ -24,11 +24,11 @@ Parameters:
 
   Cpu:
     Type: String
-    Default: "512"
+    Default: "256"
 
   Memory:
     Type: String
-    Default: "1024"
+    Default: "512"
 
   ContainerPort:
     Type: Number
@@ -59,74 +59,24 @@ Parameters:
 
   RpId:
     Type: String
-    Description: WebAuthn relying party domain (e.g. blog.example.com)
+    Description: WebAuthn relying party domain
 
   RpOrigin:
     Type: String
-    Description: Full origin URL (e.g. https://blog.example.com)
+    Description: Full origin URL
 
 Resources:
-  # ── Security Groups ──
-  AlbSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: ALB security group for Vectra backend
-      VpcId: !Ref VpcId
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 80
-          ToPort: 80
-          CidrIp: 0.0.0.0/0
-        - IpProtocol: tcp
-          FromPort: 443
-          ToPort: 443
-          CidrIp: 0.0.0.0/0
-
+  # ── Security Group ──
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: ECS task security group for Vectra backend
+      GroupDescription: Vectra backend - allow port 3000 from anywhere (Cloudflare)
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
           FromPort: !Ref ContainerPort
           ToPort: !Ref ContainerPort
-          SourceSecurityGroupId: !Ref AlbSecurityGroup
-
-  # ── ALB ──
-  LoadBalancer:
-    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
-    Properties:
-      Name: vectra-backend-alb
-      Scheme: internet-facing
-      Type: application
-      Subnets: !Ref SubnetIds
-      SecurityGroups:
-        - !Ref AlbSecurityGroup
-
-  TargetGroup:
-    Type: AWS::ElasticLoadBalancingV2::TargetGroup
-    Properties:
-      Name: vectra-backend-tg
-      Port: !Ref ContainerPort
-      Protocol: HTTP
-      VpcId: !Ref VpcId
-      TargetType: ip
-      HealthCheckPath: /health
-      HealthCheckIntervalSeconds: 30
-      HealthyThresholdCount: 2
-      UnhealthyThresholdCount: 3
-      HealthCheckTimeoutSeconds: 5
-
-  Listener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
-    Properties:
-      LoadBalancerArn: !Ref LoadBalancer
-      Port: 80
-      Protocol: HTTP
-      DefaultActions:
-        - Type: forward
-          TargetGroupArn: !Ref TargetGroup
+          CidrIp: 0.0.0.0/0
 
   # ── IAM ──
   TaskExecutionRole:
@@ -154,13 +104,6 @@ Resources:
             Principal:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
-
-  # ── Log Group ──
-  LogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: /ecs/vectra-backend
-      RetentionInDays: 30
 
   # ── Task Definition ──
   TaskDefinition:
@@ -214,17 +157,10 @@ Resources:
             Timeout: 5
             Retries: 3
             StartPeriod: 10
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref LogGroup
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: backend
 
   # ── ECS Service ──
   Service:
     Type: AWS::ECS::Service
-    DependsOn: Listener
     Properties:
       ServiceName: vectra-backend
       Cluster: !Ref ClusterArn
@@ -237,19 +173,15 @@ Resources:
           Subnets: !Ref SubnetIds
           SecurityGroups:
             - !Ref TaskSecurityGroup
-      LoadBalancers:
-        - ContainerName: backend
-          ContainerPort: !Ref ContainerPort
-          TargetGroupArn: !Ref TargetGroup
       DeploymentConfiguration:
-        MinimumHealthyPercent: 100
-        MaximumPercent: 200
+        MinimumHealthyPercent: 0
+        MaximumPercent: 100
 
 Outputs:
-  LoadBalancerDNS:
-    Description: ALB DNS name
-    Value: !GetAtt LoadBalancer.DNSName
-
   ServiceName:
     Description: ECS Service name
     Value: !Ref Service
+
+  SecurityGroupId:
+    Description: Task security group ID
+    Value: !Ref TaskSecurityGroup

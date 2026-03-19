@@ -72,31 +72,7 @@
         "iam:PassRole",
         "iam:TagRole"
       ],
-      "Resource": [
-        "arn:aws:iam::983686533151:role/vectra-*"
-      ]
-    },
-    {
-      "Sid": "ALB",
-      "Effect": "Allow",
-      "Action": [
-        "elasticloadbalancing:CreateLoadBalancer",
-        "elasticloadbalancing:DeleteLoadBalancer",
-        "elasticloadbalancing:DescribeLoadBalancers",
-        "elasticloadbalancing:CreateTargetGroup",
-        "elasticloadbalancing:DeleteTargetGroup",
-        "elasticloadbalancing:DescribeTargetGroups",
-        "elasticloadbalancing:DescribeTargetHealth",
-        "elasticloadbalancing:CreateListener",
-        "elasticloadbalancing:DeleteListener",
-        "elasticloadbalancing:DescribeListeners",
-        "elasticloadbalancing:ModifyLoadBalancerAttributes",
-        "elasticloadbalancing:ModifyTargetGroupAttributes",
-        "elasticloadbalancing:AddTags",
-        "elasticloadbalancing:RemoveTags",
-        "elasticloadbalancing:SetSecurityGroups"
-      ],
-      "Resource": "*"
+      "Resource": "arn:aws:iam::983686533151:role/vectra-*"
     },
     {
       "Sid": "EC2Networking",
@@ -112,18 +88,6 @@
         "ec2:CreateTags"
       ],
       "Resource": "*"
-    },
-    {
-      "Sid": "Logs",
-      "Effect": "Allow",
-      "Action": [
-        "logs:CreateLogGroup",
-        "logs:DeleteLogGroup",
-        "logs:DescribeLogGroups",
-        "logs:PutRetentionPolicy",
-        "logs:TagResource"
-      ],
-      "Resource": "arn:aws:logs:eu-west-1:983686533151:log-group:/ecs/vectra-*"
     }
   ]
 }

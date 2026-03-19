@@ -2,6 +2,7 @@ use reqwest::Client;
 
 /// Cloudflare CDN integration for cache purging and URL rewriting.
 #[derive(Clone)]
+#[allow(dead_code)]
 pub struct CdnService {
     /// CDN base URL, e.g. "https://cdn.example.com"
     pub base_url: String,
@@ -12,6 +13,7 @@ pub struct CdnService {
     http: Client,
 }
 
+#[allow(dead_code)]
 impl CdnService {
     pub fn new(base_url: String, zone_id: Option<String>, api_token: Option<String>) -> Self {
         Self {

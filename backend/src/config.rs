@@ -98,7 +98,7 @@ impl Config {
 
         let config_dir = env::var("CONFIG_DIR").unwrap_or_else(|_| "../config".into());
 
-        let mut builder = config::Config::builder()
+        let builder = config::Config::builder()
             // 1. Default config
             .add_source(config::File::with_name(&format!("{config_dir}/default")).required(false))
             // 2. Environment-specific config
@@ -157,10 +157,12 @@ impl Config {
         non_empty(&self.cdn.url)
     }
 
+    #[allow(dead_code)]
     pub fn cf_zone_id(&self) -> Option<&str> {
         non_empty(&self.cdn.cf_zone_id)
     }
 
+    #[allow(dead_code)]
     pub fn cf_api_token(&self) -> Option<&str> {
         non_empty(&self.cdn.cf_api_token)
     }
@@ -189,6 +191,7 @@ impl Config {
         non_empty(&self.openai.api_key)
     }
 
+    #[allow(dead_code)]
     pub fn graphql_secret(&self) -> Option<&str> {
         non_empty(&self.security.graphql_secret)
     }

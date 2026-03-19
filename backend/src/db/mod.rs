@@ -48,6 +48,7 @@ pub enum DbValue {
 }
 
 impl DbValue {
+    #[allow(dead_code)]
     pub fn as_str(&self) -> Option<&str> {
         match self {
             DbValue::Text(s) => Some(s),

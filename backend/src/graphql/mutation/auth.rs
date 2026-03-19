@@ -349,7 +349,6 @@ impl AuthMutation {
         let auth_user = ctx
             .data_opt::<AuthUser>()
             .ok_or("Authentication required")?;
-        let db = ctx.data::<DynDb>()?;
         let session = ctx.data::<Session>()?;
 
         // Generate secret

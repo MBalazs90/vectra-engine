@@ -83,10 +83,10 @@ impl EmbeddingService {
             )
             .await?;
 
-        if let Some(row) = existing.first() {
-            if row.get_str("content_hash") == Some(content_hash.as_str()) {
-                return Ok(()); // No change
-            }
+        if let Some(row) = existing.first()
+            && row.get_str("content_hash") == Some(content_hash.as_str())
+        {
+            return Ok(()); // No change
         }
 
         // Generate embedding
@@ -136,10 +136,10 @@ impl EmbeddingService {
             )
             .await?;
 
-        if let Some(row) = rows.first() {
-            if let Some(pinecone_id) = row.get_string("pinecone_id") {
-                self.pinecone.delete(vec![pinecone_id]).await?;
-            }
+        if let Some(row) = rows.first()
+            && let Some(pinecone_id) = row.get_string("pinecone_id")
+        {
+            self.pinecone.delete(vec![pinecone_id]).await?;
         }
 
         db.execute(
@@ -187,7 +187,9 @@ impl EmbeddingService {
 #[derive(Debug, Clone)]
 pub struct SearchResult {
     pub post_id: String,
+    #[allow(dead_code)]
     pub slug: String,
+    #[allow(dead_code)]
     pub title: String,
     pub score: f32,
 }

@@ -125,6 +125,7 @@ Post details:
     }
 
     /// Generate and save SEO metadata for a post.
+    #[allow(clippy::too_many_arguments)]
     pub async fn generate_and_save(
         &self,
         db: &DynDb,

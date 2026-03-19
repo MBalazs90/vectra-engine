@@ -32,6 +32,7 @@ use pulldown_cmark::{Options, Parser, html};
 /// : Definition of term two.
 /// :::
 /// ```
+#[allow(dead_code)]
 pub fn markdown_to_html(markdown: &str) -> String {
     markdown_to_html_with_upload_dir(markdown, None, None)
 }

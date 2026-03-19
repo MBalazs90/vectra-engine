@@ -37,6 +37,7 @@ pub struct QueryResponse {
 
 #[derive(Debug, Deserialize)]
 pub struct QueryMatch {
+    #[allow(dead_code)]
     pub id: String,
     pub score: f32,
     pub metadata: Option<HashMap<String, serde_json::Value>>,

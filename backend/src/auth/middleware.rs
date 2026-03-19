@@ -10,6 +10,7 @@ pub fn require_auth<'a>(ctx: &'a Context<'a>) -> async_graphql::Result<&'a AuthU
 }
 
 /// Extract the current authenticated user, requiring admin role.
+#[allow(dead_code)]
 pub fn require_admin<'a>(ctx: &'a Context<'a>) -> async_graphql::Result<&'a AuthUser> {
     let user = require_auth(ctx)?;
     if user.role != "admin" {

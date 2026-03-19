@@ -148,10 +148,10 @@ impl PostMutation {
         if let Some(ref s) = input.slug {
             validate_slug(s)?;
         }
-        if let Some(ref c) = input.content_markdown {
-            if c.len() > MAX_CONTENT_SIZE {
-                return Err("Content too large (max 2MB)".into());
-            }
+        if let Some(ref c) = input.content_markdown
+            && c.len() > MAX_CONTENT_SIZE
+        {
+            return Err("Content too large (max 2MB)".into());
         }
         let db = ctx.data::<DynDb>()?;
         let post = post_service::update_post(db, &id, input).await?;

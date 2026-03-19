@@ -19,20 +19,21 @@ pub fn visitor_hash(ip: &str, user_agent: &str) -> String {
 /// For real geolocation, use a GeoIP database or Cloudflare headers.
 pub fn country_from_headers(accept_language: Option<&str>, cf_country: Option<&str>) -> String {
     // Prefer Cloudflare's CF-IPCountry header if behind CF
-    if let Some(country) = cf_country {
-        if !country.is_empty() && country != "XX" {
-            return country.to_uppercase();
-        }
+    if let Some(country) = cf_country
+        && !country.is_empty()
+        && country != "XX"
+    {
+        return country.to_uppercase();
     }
     // Fallback: extract primary language region
     if let Some(lang) = accept_language {
         // e.g. "en-US,en;q=0.9" → "US"
-        if let Some(primary) = lang.split(',').next() {
-            if let Some(region) = primary.split('-').nth(1) {
-                let r = region.split(';').next().unwrap_or("").trim().to_uppercase();
-                if r.len() == 2 {
-                    return r;
-                }
+        if let Some(primary) = lang.split(',').next()
+            && let Some(region) = primary.split('-').nth(1)
+        {
+            let r = region.split(';').next().unwrap_or("").trim().to_uppercase();
+            if r.len() == 2 {
+                return r;
             }
         }
     }

@@ -18,7 +18,7 @@ use axum::{
 };
 use axum_extra::extract::Multipart;
 use time::Duration;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::TraceLayer;
@@ -73,10 +73,10 @@ async fn graphql_handler(
 
     gql_request = gql_request.data(session.clone());
 
-    if let Ok(Some(user_json)) = session.get::<String>(SESSION_USER_KEY).await {
-        if let Ok(auth_user) = serde_json::from_str::<AuthUser>(&user_json) {
-            gql_request = gql_request.data(auth_user);
-        }
+    if let Ok(Some(user_json)) = session.get::<String>(SESSION_USER_KEY).await
+        && let Ok(auth_user) = serde_json::from_str::<AuthUser>(&user_json)
+    {
+        gql_request = gql_request.data(auth_user);
     }
 
     let response: GraphQLResponse = schema.execute(gql_request).await.into();
@@ -149,7 +149,7 @@ async fn get_analytics(
         .get("days")
         .and_then(|d| d.parse().ok())
         .unwrap_or(30);
-    let days = days.min(365).max(1);
+    let days = days.clamp(1, 365);
 
     let daily = services::analytics::daily_stats(&db, days)
         .await

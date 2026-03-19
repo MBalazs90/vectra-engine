@@ -82,13 +82,13 @@ impl QueryRoot {
                 Ok(results) => {
                     let mut items = Vec::new();
                     for r in results {
-                        if let Some(post) = post_service::get_post_by_id(db, &r.post_id).await? {
-                            if post.status == PostStatus::Published {
-                                items.push(SearchResultItem {
-                                    post,
-                                    score: r.score,
-                                });
-                            }
+                        if let Some(post) = post_service::get_post_by_id(db, &r.post_id).await?
+                            && post.status == PostStatus::Published
+                        {
+                            items.push(SearchResultItem {
+                                post,
+                                score: r.score,
+                            });
                         }
                     }
                     return Ok(items);

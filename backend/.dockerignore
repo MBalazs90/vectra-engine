@@ -1,4 +1,4 @@
-target/
-blog.db
-uploads/
+src/
 .env
+Cargo.toml
+Cargo.lock

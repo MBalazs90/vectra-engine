@@ -1,4 +1,8 @@
-node_modules/
-dist/
+src/
+public/
 .astro/
 .env
+.vscode/
+*.md
+tsconfig.json
+astro.config.mjs

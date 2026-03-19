@@ -1,0 +1,255 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Vectra Blog Engine - ECS Fargate Backend
+
+Parameters:
+  ClusterArn:
+    Type: String
+    Default: arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01
+
+  ImageUri:
+    Type: String
+    Description: Full ECR image URI with tag
+
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC to deploy into
+
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets for the Fargate tasks and ALB
+
+  DesiredCount:
+    Type: Number
+    Default: 1
+
+  Cpu:
+    Type: String
+    Default: "512"
+
+  Memory:
+    Type: String
+    Default: "1024"
+
+  ContainerPort:
+    Type: Number
+    Default: 3000
+
+  SessionSecret:
+    Type: String
+    NoEcho: true
+
+  GraphqlSecret:
+    Type: String
+    NoEcho: true
+    Default: ""
+
+  AdminSecret:
+    Type: String
+    NoEcho: true
+    Default: ""
+
+  AdminUsername:
+    Type: String
+    Default: admin
+
+  OpenAiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+
+  RpId:
+    Type: String
+    Description: WebAuthn relying party domain (e.g. blog.example.com)
+
+  RpOrigin:
+    Type: String
+    Description: Full origin URL (e.g. https://blog.example.com)
+
+Resources:
+  # ── Security Groups ──
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ALB security group for Vectra backend
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: ECS task security group for Vectra backend
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref ContainerPort
+          ToPort: !Ref ContainerPort
+          SourceSecurityGroupId: !Ref AlbSecurityGroup
+
+  # ── ALB ──
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: vectra-backend-alb
+      Scheme: internet-facing
+      Type: application
+      Subnets: !Ref SubnetIds
+      SecurityGroups:
+        - !Ref AlbSecurityGroup
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: vectra-backend-tg
+      Port: !Ref ContainerPort
+      Protocol: HTTP
+      VpcId: !Ref VpcId
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      HealthCheckTimeoutSeconds: 5
+
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref TargetGroup
+
+  # ── IAM ──
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: vectra-task-execution-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: vectra-task-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+
+  # ── Log Group ──
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/vectra-backend
+      RetentionInDays: 30
+
+  # ── Task Definition ──
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: vectra-backend
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      Cpu: !Ref Cpu
+      Memory: !Ref Memory
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: backend
+          Image: !Ref ImageUri
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+              Protocol: tcp
+          Environment:
+            - Name: APP_ENV
+              Value: production
+            - Name: SERVER__HOST
+              Value: "0.0.0.0"
+            - Name: SERVER__PORT
+              Value: !Sub "${ContainerPort}"
+            - Name: DATABASE__URL
+              Value: "file:/app/data/blog.db"
+            - Name: AUTH__RP_ID
+              Value: !Ref RpId
+            - Name: AUTH__RP_ORIGIN
+              Value: !Ref RpOrigin
+            - Name: AUTH__SESSION_SECRET
+              Value: !Ref SessionSecret
+            - Name: AUTH__ADMIN_USERNAME
+              Value: !Ref AdminUsername
+            - Name: AUTH__ADMIN_DISPLAY_NAME
+              Value: Administrator
+            - Name: SECURITY__GRAPHQL_SECRET
+              Value: !Ref GraphqlSecret
+            - Name: SECURITY__ADMIN_SECRET
+              Value: !Ref AdminSecret
+            - Name: OPENAI__API_KEY
+              Value: !Ref OpenAiApiKey
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - !Sub "curl -f http://localhost:${ContainerPort}/health || exit 1"
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 10
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: backend
+
+  # ── ECS Service ──
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: Listener
+    Properties:
+      ServiceName: vectra-backend
+      Cluster: !Ref ClusterArn
+      TaskDefinition: !Ref TaskDefinition
+      DesiredCount: !Ref DesiredCount
+      LaunchType: FARGATE
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          Subnets: !Ref SubnetIds
+          SecurityGroups:
+            - !Ref TaskSecurityGroup
+      LoadBalancers:
+        - ContainerName: backend
+          ContainerPort: !Ref ContainerPort
+          TargetGroupArn: !Ref TargetGroup
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+
+Outputs:
+  LoadBalancerDNS:
+    Description: ALB DNS name
+    Value: !GetAtt LoadBalancer.DNSName
+
+  ServiceName:
+    Description: ECS Service name
+    Value: !Ref Service

@@ -72,6 +72,21 @@ jobs:
           docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:${{ github.sha }} .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:${{ github.sha }}
 
+      - name: Clean up failed CloudFormation stack if needed
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          STATUS=$(aws cloudformation describe-stacks \
+            --stack-name ${{ env.STACK_NAME }} \
+            --query "Stacks[0].StackStatus" --output text \
+            --region ${{ env.AWS_REGION }} 2>/dev/null || echo "DOES_NOT_EXIST")
+          echo "Stack status: $STATUS"
+          if [ "$STATUS" = "ROLLBACK_COMPLETE" ] || [ "$STATUS" = "DELETE_FAILED" ]; then
+            echo "Deleting failed stack..."
+            aws cloudformation delete-stack --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }}
+            aws cloudformation wait stack-delete-complete --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }}
+            echo "Stack deleted."
+          fi
+
       - name: Deploy CloudFormation stack to ECS Fargate
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
@@ -91,7 +106,14 @@ jobs:
               OpenAiApiKey=${{ secrets.OPENAI_API_KEY }} \
               RpId=${{ secrets.RP_ID }} \
               RpOrigin=${{ secrets.RP_ORIGIN }} \
-            --region ${{ env.AWS_REGION }}
+            --region ${{ env.AWS_REGION }} || {
+              echo "=== CloudFormation deploy failed. Stack events: ==="
+              aws cloudformation describe-stack-events \
+                --stack-name ${{ env.STACK_NAME }} \
+                --query "StackEvents[?ResourceStatus=='CREATE_FAILED' || ResourceStatus=='UPDATE_FAILED'].[LogicalResourceId,ResourceStatusReason]" \
+                --output table --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              exit 1
+            }
 
       - name: Wait for deployment to stabilize
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

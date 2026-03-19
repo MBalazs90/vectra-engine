@@ -67,7 +67,7 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           role-session-name: github-actions-vectra-backend
-          aws-region: us-east-1
+          aws-region: eu-west-1
 
       - name: Login to Amazon ECR
         run: aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}
@@ -115,7 +115,7 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           role-session-name: github-actions-vectra-frontend
-          aws-region: us-east-1
+          aws-region: eu-west-1
 
       - name: Login to Amazon ECR
         run: aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}

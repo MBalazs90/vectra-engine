@@ -75,9 +75,8 @@ jobs:
       - name: Build, tag, and push backend image
         working-directory: backend
         run: |
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:backend-${{ github.sha }} -t $ECR_REGISTRY/$ECR_REPOSITORY:backend-latest .
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:backend-${{ github.sha }} .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:backend-${{ github.sha }}
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:backend-latest
 
   frontend:
     name: Frontend (Astro)
@@ -124,6 +123,5 @@ jobs:
       - name: Build, tag, and push frontend image
         working-directory: frontend
         run: |
-          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:frontend-${{ github.sha }} -t $ECR_REGISTRY/$ECR_REPOSITORY:frontend-latest .
+          docker build -t $ECR_REGISTRY/$ECR_REPOSITORY:frontend-${{ github.sha }} .
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:frontend-${{ github.sha }}
-          docker push $ECR_REGISTRY/$ECR_REPOSITORY:frontend-latest

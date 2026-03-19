@@ -84,7 +84,9 @@ pub fn process_image(
     // Step 4: Save EXIF-stripped original with quality control
     let original_path = upload_dir.join(format!("{id}.{ext}"));
     save_optimized(&img, &original_path, &ext)?;
-    let original_size = std::fs::metadata(&original_path).map(|m| m.len()).unwrap_or(0);
+    let original_size = std::fs::metadata(&original_path)
+        .map(|m| m.len())
+        .unwrap_or(0);
 
     // Step 5: Generate WebP
     let webp_path = upload_dir.join(format!("{id}.webp"));

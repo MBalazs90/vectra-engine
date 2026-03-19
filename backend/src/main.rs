@@ -11,10 +11,10 @@ use std::sync::Arc;
 use async_graphql::http::GraphiQLSource;
 use async_graphql_axum::{GraphQLRequest, GraphQLResponse};
 use axum::{
+    Router,
     extract::State,
     response::{Html, IntoResponse, Json},
     routing::{get, post},
-    Router,
 };
 use axum_extra::extract::Multipart;
 use time::Duration;
@@ -28,22 +28,20 @@ use auth::session::{AuthUser, SESSION_USER_KEY};
 use auth::webauthn::build_webauthn;
 use config::Config;
 use db::LocalSqliteClient;
-use graphql::schema::{build_schema, BlogSchema};
+use graphql::schema::{BlogSchema, build_schema};
 use pinecone::client::PineconeClient;
 use services::embedding::EmbeddingService;
 
 const UPLOAD_DIR: &str = "uploads";
 
 async fn graphiql() -> impl IntoResponse {
-    let is_prod = !std::env::var("RP_ORIGIN").unwrap_or_default().contains("localhost");
+    let is_prod = !std::env::var("RP_ORIGIN")
+        .unwrap_or_default()
+        .contains("localhost");
     if is_prod {
         return Html("Not Found".to_string());
     }
-    Html(
-        GraphiQLSource::build()
-            .endpoint("/graphql")
-            .finish(),
-    )
+    Html(GraphiQLSource::build().endpoint("/graphql").finish())
 }
 
 async fn graphql_handler(
@@ -59,7 +57,12 @@ async fn graphql_handler(
             .get("x-api-key")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        let has_session = session.get::<String>(SESSION_USER_KEY).await.ok().flatten().is_some();
+        let has_session = session
+            .get::<String>(SESSION_USER_KEY)
+            .await
+            .ok()
+            .flatten()
+            .is_some();
 
         if api_key != expected.as_str() && !has_session {
             return (axum::http::StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
@@ -142,18 +145,35 @@ async fn get_analytics(
         );
     }
 
-    let days: i64 = params.get("days").and_then(|d| d.parse().ok()).unwrap_or(30);
+    let days: i64 = params
+        .get("days")
+        .and_then(|d| d.parse().ok())
+        .unwrap_or(30);
     let days = days.min(365).max(1);
 
-    let daily = services::analytics::daily_stats(&db, days).await.unwrap_or_default();
-    let countries = services::analytics::country_stats(&db, days).await.unwrap_or_default();
-    let pages = services::analytics::top_pages(&db, days).await.unwrap_or_default();
+    let daily = services::analytics::daily_stats(&db, days)
+        .await
+        .unwrap_or_default();
+    let countries = services::analytics::country_stats(&db, days)
+        .await
+        .unwrap_or_default();
+    let pages = services::analytics::top_pages(&db, days)
+        .await
+        .unwrap_or_default();
 
     let total_views: i64 = daily.iter().map(|d| d.views).sum();
     let total_uniques: i64 = daily.iter().map(|d| d.unique_visitors).sum();
     let avg_read: f64 = {
-        let vals: Vec<f64> = daily.iter().filter(|d| d.avg_read_time > 0.0).map(|d| d.avg_read_time).collect();
-        if vals.is_empty() { 0.0 } else { vals.iter().sum::<f64>() / vals.len() as f64 }
+        let vals: Vec<f64> = daily
+            .iter()
+            .filter(|d| d.avg_read_time > 0.0)
+            .map(|d| d.avg_read_time)
+            .collect();
+        if vals.is_empty() {
+            0.0
+        } else {
+            vals.iter().sum::<f64>() / vals.len() as f64
+        }
     };
 
     (
@@ -174,10 +194,7 @@ async fn get_analytics(
 /// POST /api/images — multipart image upload.
 /// Accepts a single file field named "file".
 /// Returns JSON with the image URLs (original, WebP, AVIF).
-async fn upload_image(
-    session: Session,
-    mut multipart: Multipart,
-) -> impl IntoResponse {
+async fn upload_image(session: Session, mut multipart: Multipart) -> impl IntoResponse {
     // Require authentication
     let authenticated = if let Ok(Some(user_json)) = session.get::<String>(SESSION_USER_KEY).await {
         serde_json::from_str::<AuthUser>(&user_json).is_ok()
@@ -214,7 +231,9 @@ async fn upload_image(
     if !ALLOWED_EXTS.contains(&ext.as_str()) {
         return (
             axum::http::StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({"error": "File type not allowed. Use: jpg, png, gif, webp, avif"})),
+            Json(
+                serde_json::json!({"error": "File type not allowed. Use: jpg, png, gif, webp, avif"}),
+            ),
         );
     }
 
@@ -267,9 +286,8 @@ async fn upload_image(
             });
 
             if result.avif_size > 0 {
-                response["avif"] = serde_json::json!(
-                    format!("{prefix}/uploads/{}", result.avif_filename())
-                );
+                response["avif"] =
+                    serde_json::json!(format!("{prefix}/uploads/{}", result.avif_filename()));
             }
 
             (axum::http::StatusCode::OK, Json(response))
@@ -278,7 +296,9 @@ async fn upload_image(
             tracing::error!("Image processing failed: {e}");
             (
                 axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "Image processing failed. Please try a different file."})),
+                Json(
+                    serde_json::json!({"error": "Image processing failed. Please try a different file."}),
+                ),
             )
         }
     }
@@ -309,16 +329,21 @@ async fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(UPLOAD_DIR)?;
 
     // Initialize database — D1 if configured, else local SQLite
-    let db: db::DynDb =
-        if let (Some(account_id), Some(database_id), Some(api_token)) =
-            (config.d1_account_id(), config.d1_database_id(), config.d1_api_token())
-        {
-            tracing::info!("Using Cloudflare D1 database.");
-            Arc::new(db::d1_http::D1HttpClient::new(account_id, database_id, api_token))
-        } else {
-            tracing::info!("Using local SQLite database: {}", config.database.url);
-            Arc::new(LocalSqliteClient::new(&config.database.url).await?)
-        };
+    let db: db::DynDb = if let (Some(account_id), Some(database_id), Some(api_token)) = (
+        config.d1_account_id(),
+        config.d1_database_id(),
+        config.d1_api_token(),
+    ) {
+        tracing::info!("Using Cloudflare D1 database.");
+        Arc::new(db::d1_http::D1HttpClient::new(
+            account_id,
+            database_id,
+            api_token,
+        ))
+    } else {
+        tracing::info!("Using local SQLite database: {}", config.database.url);
+        Arc::new(LocalSqliteClient::new(&config.database.url).await?)
+    };
 
     // Run migrations
     db::migrations::run_migrations(db.as_ref()).await?;
@@ -329,7 +354,11 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("WebAuthn configured for RP: {}", config.auth.rp_id);
 
     // Optionally initialize Pinecone + embedding service
-    let embedding_svc = match (config.pinecone_api_key(), config.pinecone_index_host(), config.openai_api_key()) {
+    let embedding_svc = match (
+        config.pinecone_api_key(),
+        config.pinecone_index_host(),
+        config.openai_api_key(),
+    ) {
         (Some(pine_key), Some(pine_host), Some(oai_key)) => {
             let pinecone = Arc::new(PineconeClient::new(pine_host, pine_key));
             let svc = Arc::new(EmbeddingService::new(oai_key, pinecone));
@@ -370,12 +399,19 @@ async fn main() -> anyhow::Result<()> {
 
     // CORS — only allow the configured origin, never wildcard with credentials
     let cors = {
-        let origin = config.auth.rp_origin.parse::<http::HeaderValue>()
+        let origin = config
+            .auth
+            .rp_origin
+            .parse::<http::HeaderValue>()
             .expect("Invalid RP_ORIGIN for CORS");
         CorsLayer::new()
             .allow_origin(origin)
             .allow_methods([http::Method::GET, http::Method::POST, http::Method::OPTIONS])
-            .allow_headers([http::header::CONTENT_TYPE, http::header::AUTHORIZATION, http::header::COOKIE])
+            .allow_headers([
+                http::header::CONTENT_TYPE,
+                http::header::AUTHORIZATION,
+                http::header::COOKIE,
+            ])
             .allow_credentials(true)
     };
 
@@ -424,17 +460,15 @@ async fn main() -> anyhow::Result<()> {
         .with_state(db_for_routes);
 
     // Static routes — NO session middleware
-    let static_routes = Router::new()
-        .route("/health", get(health))
-        .nest_service(
-            "/uploads",
-            tower::ServiceBuilder::new()
-                .layer(SetResponseHeaderLayer::overriding(
-                    http::header::CACHE_CONTROL,
-                    http::HeaderValue::from_static("public, max-age=31536000, immutable"),
-                ))
-                .service(ServeDir::new(UPLOAD_DIR)),
-        );
+    let static_routes = Router::new().route("/health", get(health)).nest_service(
+        "/uploads",
+        tower::ServiceBuilder::new()
+            .layer(SetResponseHeaderLayer::overriding(
+                http::header::CACHE_CONTROL,
+                http::HeaderValue::from_static("public, max-age=31536000, immutable"),
+            ))
+            .service(ServeDir::new(UPLOAD_DIR)),
+    );
 
     let app = Router::new()
         .merge(session_routes)

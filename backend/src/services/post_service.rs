@@ -9,7 +9,9 @@ fn upload_dir() -> &'static Path {
 }
 
 fn cdn_base() -> Option<String> {
-    std::env::var("CDN_URL").ok().map(|u| u.trim_end_matches('/').to_string())
+    std::env::var("CDN_URL")
+        .ok()
+        .map(|u| u.trim_end_matches('/').to_string())
 }
 
 fn render_html(md: &str) -> String {
@@ -247,11 +249,7 @@ pub async fn create_post(
         .ok_or_else(|| anyhow::anyhow!("Failed to fetch created post"))
 }
 
-pub async fn update_post(
-    db: &DynDb,
-    id: &str,
-    input: UpdatePostInput,
-) -> anyhow::Result<Post> {
+pub async fn update_post(db: &DynDb, id: &str, input: UpdatePostInput) -> anyhow::Result<Post> {
     // Fetch existing post first
     let existing = get_post_by_id(db, id)
         .await?
@@ -259,9 +257,7 @@ pub async fn update_post(
 
     let title = input.title.unwrap_or(existing.title);
     let slug = input.slug.unwrap_or(existing.slug);
-    let content_md = input
-        .content_markdown
-        .unwrap_or(existing.content_markdown);
+    let content_md = input.content_markdown.unwrap_or(existing.content_markdown);
     let html = render_html(&content_md);
     let excerpt = input.excerpt.unwrap_or(existing.excerpt);
 
@@ -275,7 +271,9 @@ pub async fn update_post(
             DbValue::Text(html),
             DbValue::Text(excerpt),
             input.category_id.map_or(
-                existing.category.map_or(DbValue::Null, |c| DbValue::Text(c.id)),
+                existing
+                    .category
+                    .map_or(DbValue::Null, |c| DbValue::Text(c.id)),
                 DbValue::Text,
             ),
             DbValue::Text(id.to_string()),
@@ -370,7 +368,13 @@ pub async fn create_category(db: &DynDb, input: CreateCategoryInput) -> anyhow::
         .ok_or_else(|| anyhow::anyhow!("Failed to fetch created category"))
 }
 
-pub async fn update_category(db: &DynDb, id: &str, name: &str, slug: &str, description: Option<&str>) -> anyhow::Result<Category> {
+pub async fn update_category(
+    db: &DynDb,
+    id: &str,
+    name: &str,
+    slug: &str,
+    description: Option<&str>,
+) -> anyhow::Result<Category> {
     db.execute(
         "UPDATE categories SET name = ?1, slug = ?2, description = ?3 WHERE id = ?4",
         vec![
@@ -382,7 +386,10 @@ pub async fn update_category(db: &DynDb, id: &str, name: &str, slug: &str, descr
     )
     .await?;
     let rows = db
-        .query("SELECT * FROM categories WHERE id = ?1", vec![DbValue::Text(id.to_string())])
+        .query(
+            "SELECT * FROM categories WHERE id = ?1",
+            vec![DbValue::Text(id.to_string())],
+        )
         .await?;
     rows.first()
         .map(row_to_category)
@@ -401,9 +408,7 @@ pub async fn delete_category(db: &DynDb, id: &str) -> anyhow::Result<bool> {
 
 // Tag operations
 pub async fn list_tags(db: &DynDb) -> anyhow::Result<Vec<Tag>> {
-    let rows = db
-        .query("SELECT * FROM tags ORDER BY name", vec![])
-        .await?;
+    let rows = db.query("SELECT * FROM tags ORDER BY name", vec![]).await?;
     Ok(rows.iter().map(row_to_tag).collect())
 }
 
@@ -420,10 +425,7 @@ pub async fn create_tag(db: &DynDb, input: CreateTagInput) -> anyhow::Result<Tag
     .await?;
 
     let rows = db
-        .query(
-            "SELECT * FROM tags WHERE id = ?1",
-            vec![DbValue::Text(id)],
-        )
+        .query("SELECT * FROM tags WHERE id = ?1", vec![DbValue::Text(id)])
         .await?;
     rows.first()
         .map(row_to_tag)
@@ -441,7 +443,10 @@ pub async fn update_tag(db: &DynDb, id: &str, name: &str, slug: &str) -> anyhow:
     )
     .await?;
     let rows = db
-        .query("SELECT * FROM tags WHERE id = ?1", vec![DbValue::Text(id.to_string())])
+        .query(
+            "SELECT * FROM tags WHERE id = ?1",
+            vec![DbValue::Text(id.to_string())],
+        )
         .await?;
     rows.first()
         .map(row_to_tag)

@@ -88,11 +88,7 @@ impl PineconeClient {
     }
 
     /// Query for the top-K nearest vectors.
-    pub async fn query(
-        &self,
-        vector: Vec<f32>,
-        top_k: usize,
-    ) -> anyhow::Result<QueryResponse> {
+    pub async fn query(&self, vector: Vec<f32>, top_k: usize) -> anyhow::Result<QueryResponse> {
         let body = QueryRequest {
             vector,
             top_k,

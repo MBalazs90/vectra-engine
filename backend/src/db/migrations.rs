@@ -104,7 +104,9 @@ pub async fn run_migrations(db: &dyn DbClient) -> anyhow::Result<()> {
     )
     .await?;
 
-    let rows = db.query("SELECT id FROM _migrations ORDER BY id", vec![]).await?;
+    let rows = db
+        .query("SELECT id FROM _migrations ORDER BY id", vec![])
+        .await?;
     let applied: Vec<i64> = rows.iter().filter_map(|r| r.get_i64("id")).collect();
 
     for (i, sql) in MIGRATIONS.iter().enumerate() {
@@ -138,11 +140,14 @@ pub async fn run_migrations(db: &dyn DbClient) -> anyhow::Result<()> {
     let users = db.query("SELECT id FROM users LIMIT 1", vec![]).await?;
     if users.is_empty() {
         let admin_username = std::env::var("ADMIN_USERNAME").unwrap_or_else(|_| "admin".into());
-        let admin_display = std::env::var("ADMIN_DISPLAY_NAME").unwrap_or_else(|_| "Administrator".into());
+        let admin_display =
+            std::env::var("ADMIN_DISPLAY_NAME").unwrap_or_else(|_| "Administrator".into());
         let admin_id = uuid::Uuid::new_v4().to_string();
 
         tracing::info!("Seeding admin user: {admin_username}");
-        tracing::info!("To complete setup, register a passkey at /auth/register with this username.");
+        tracing::info!(
+            "To complete setup, register a passkey at /auth/register with this username."
+        );
 
         db.execute(
             "INSERT INTO users (id, username, display_name, role) VALUES (?1, ?2, ?3, 'admin')",
@@ -151,7 +156,8 @@ pub async fn run_migrations(db: &dyn DbClient) -> anyhow::Result<()> {
                 DbValue::Text(admin_username),
                 DbValue::Text(admin_display),
             ],
-        ).await?;
+        )
+        .await?;
     }
 
     Ok(())

@@ -1,4 +1,4 @@
-use async_graphql::{InputObject, SimpleObject, Enum};
+use async_graphql::{Enum, InputObject, SimpleObject};
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct Post {

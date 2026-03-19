@@ -17,10 +17,7 @@ pub fn visitor_hash(ip: &str, user_agent: &str) -> String {
 
 /// Crude country lookup from Accept-Language header.
 /// For real geolocation, use a GeoIP database or Cloudflare headers.
-pub fn country_from_headers(
-    accept_language: Option<&str>,
-    cf_country: Option<&str>,
-) -> String {
+pub fn country_from_headers(accept_language: Option<&str>, cf_country: Option<&str>) -> String {
     // Prefer Cloudflare's CF-IPCountry header if behind CF
     if let Some(country) = cf_country {
         if !country.is_empty() && country != "XX" {

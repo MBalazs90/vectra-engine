@@ -13,11 +13,7 @@ pub struct CdnService {
 }
 
 impl CdnService {
-    pub fn new(
-        base_url: String,
-        zone_id: Option<String>,
-        api_token: Option<String>,
-    ) -> Self {
+    pub fn new(base_url: String, zone_id: Option<String>, api_token: Option<String>) -> Self {
         Self {
             base_url,
             zone_id,

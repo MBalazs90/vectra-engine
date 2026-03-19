@@ -29,7 +29,15 @@ impl QueryRoot {
         #[graphql(default = 0)] offset: i32,
     ) -> Result<PostConnection> {
         let db = ctx.data::<DynDb>()?;
-        Ok(post_service::list_posts(db, status, category_slug, tag_slug, limit as i64, offset as i64).await?)
+        Ok(post_service::list_posts(
+            db,
+            status,
+            category_slug,
+            tag_slug,
+            limit as i64,
+            offset as i64,
+        )
+        .await?)
     }
 
     /// Get a single post by slug.
@@ -105,11 +113,8 @@ impl QueryRoot {
 
         let mut items = Vec::new();
         for row in &rows {
-            if let Some(post) = post_service::get_post_by_id(
-                db,
-                row.get_str("id").unwrap_or_default(),
-            )
-            .await?
+            if let Some(post) =
+                post_service::get_post_by_id(db, row.get_str("id").unwrap_or_default()).await?
             {
                 items.push(SearchResultItem { post, score: 1.0 });
             }

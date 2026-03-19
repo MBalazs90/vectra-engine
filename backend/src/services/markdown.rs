@@ -1,4 +1,4 @@
-use pulldown_cmark::{html, Options, Parser};
+use pulldown_cmark::{Options, Parser, html};
 
 /// Convert markdown to clean semantic HTML.
 ///
@@ -253,7 +253,10 @@ fn render_qa_block(lines: &[&str]) -> String {
             continue;
         }
 
-        if let Some(question) = trimmed.strip_prefix("Q:").or_else(|| trimmed.strip_prefix("q:")) {
+        if let Some(question) = trimmed
+            .strip_prefix("Q:")
+            .or_else(|| trimmed.strip_prefix("q:"))
+        {
             if let Some(q) = current_q.take() {
                 html.push_str(&format!("<dt>{}</dt>\n", escape_html(&q)));
                 if !current_a.is_empty() {
@@ -262,7 +265,10 @@ fn render_qa_block(lines: &[&str]) -> String {
                 }
             }
             current_q = Some(question.trim().to_string());
-        } else if let Some(answer) = trimmed.strip_prefix("A:").or_else(|| trimmed.strip_prefix("a:")) {
+        } else if let Some(answer) = trimmed
+            .strip_prefix("A:")
+            .or_else(|| trimmed.strip_prefix("a:"))
+        {
             if !current_a.is_empty() {
                 current_a.push(' ');
             }
@@ -472,7 +478,8 @@ mod tests {
 
     #[test]
     fn dl_block() {
-        let md = ":::dl\nRust\n: A systems programming language.\n\nGo\n: A language by Google.\n:::";
+        let md =
+            ":::dl\nRust\n: A systems programming language.\n\nGo\n: A language by Google.\n:::";
         let html = markdown_to_html(md);
         assert!(html.contains("<dl>"));
         assert!(html.contains("<dt>Rust</dt>"));
@@ -491,7 +498,8 @@ mod tests {
 
     #[test]
     fn mixed_content() {
-        let md = "# Title\n\nSome text.\n\n:::summary\nKey point.\n:::\n\n- bullet one\n- bullet two\n";
+        let md =
+            "# Title\n\nSome text.\n\n:::summary\nKey point.\n:::\n\n- bullet one\n- bullet two\n";
         let html = markdown_to_html(md);
         assert!(html.contains("<h1>"));
         assert!(html.contains("<aside class=\"summary\">"));
@@ -554,7 +562,8 @@ mod tests {
         let _ = std::fs::write(dir.join("img1.avif"), b"fake");
 
         let md = "![photo](/uploads/img1.jpg)";
-        let html = markdown_to_html_with_upload_dir(md, Some(&dir), Some("https://cdn.example.com"));
+        let html =
+            markdown_to_html_with_upload_dir(md, Some(&dir), Some("https://cdn.example.com"));
 
         assert!(html.contains("<picture>"));
         assert!(html.contains("srcset=\"https://cdn.example.com/uploads/img1.avif\""));
@@ -599,7 +608,10 @@ mod tests {
     fn xss_in_summary_block_is_escaped() {
         let md = ":::summary\n<b onmouseover=alert(1)>hover me</b>\n:::";
         let html = markdown_to_html(md);
-        assert!(!html.contains("<b onmouseover"), "raw <b> with event handler found");
+        assert!(
+            !html.contains("<b onmouseover"),
+            "raw <b> with event handler found"
+        );
         assert!(html.contains("&lt;b"));
     }
 
@@ -608,7 +620,10 @@ mod tests {
         let md = ":::\" onload=\"alert(1)\nContent\n:::";
         let html = markdown_to_html(md);
         // The class attribute must not contain quotes or event handlers
-        assert!(!html.contains("onload="), "onload attribute injected into class");
+        assert!(
+            !html.contains("onload="),
+            "onload attribute injected into class"
+        );
         assert!(!html.contains("class=\"\""), "empty class from injection");
     }
 

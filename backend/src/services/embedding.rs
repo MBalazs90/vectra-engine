@@ -108,9 +108,7 @@ impl EmbeddingService {
 
         // Upsert to Pinecone (use post_id as vector ID)
         let pinecone_id = format!("post-{post_id}");
-        self.pinecone
-            .upsert(&pinecone_id, vector, metadata)
-            .await?;
+        self.pinecone.upsert(&pinecone_id, vector, metadata).await?;
 
         // Update sync record
         db.execute(

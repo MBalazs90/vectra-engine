@@ -56,11 +56,7 @@ impl D1HttpClient {
         )
     }
 
-    async fn execute_sql(
-        &self,
-        sql: &str,
-        params: Vec<DbValue>,
-    ) -> anyhow::Result<D1Response> {
+    async fn execute_sql(&self, sql: &str, params: Vec<DbValue>) -> anyhow::Result<D1Response> {
         let params_json: Vec<serde_json::Value> = params
             .into_iter()
             .map(|v| match v {

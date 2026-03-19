@@ -19,7 +19,10 @@ fn validate_slug(slug: &str) -> Result<()> {
     if slug.is_empty() || slug.len() > 200 {
         return Err("Slug must be 1-200 characters".into());
     }
-    if !slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+    if !slug
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
         return Err("Slug must contain only lowercase letters, numbers, and hyphens".into());
     }
     if slug.starts_with('-') || slug.ends_with('-') {
@@ -78,10 +81,13 @@ fn spawn_ai_metadata(ctx: &Context<'_>, db: &DynDb, post: &Post) {
             .as_ref()
             .map(|a| a.display_name.clone())
             .unwrap_or_else(|| "Author".to_string());
-        let site_url = std::env::var("RP_ORIGIN").unwrap_or_else(|_| "http://localhost:4321".into());
+        let site_url =
+            std::env::var("RP_ORIGIN").unwrap_or_else(|_| "http://localhost:4321".into());
         tokio::spawn(async move {
             if let Err(e) = svc
-                .generate_and_save(&db, &post_id, &title, &excerpt, &content, &slug, &author, &site_url)
+                .generate_and_save(
+                    &db, &post_id, &title, &excerpt, &content, &slug, &author, &site_url,
+                )
                 .await
             {
                 tracing::error!("AI metadata generation failed for post {post_id}: {e}");
@@ -105,11 +111,7 @@ fn spawn_embedding_delete(ctx: &Context<'_>, db: &DynDb, post_id: String) {
 #[Object]
 impl PostMutation {
     /// Create a new post (requires authentication).
-    async fn create_post(
-        &self,
-        ctx: &Context<'_>,
-        input: CreatePostInput,
-    ) -> Result<Post> {
+    async fn create_post(&self, ctx: &Context<'_>, input: CreatePostInput) -> Result<Post> {
         let user = require_auth(ctx)?;
         validate_title(&input.title)?;
         validate_slug(&input.slug)?;
@@ -140,10 +142,16 @@ impl PostMutation {
         input: UpdatePostInput,
     ) -> Result<Post> {
         require_auth(ctx)?;
-        if let Some(ref t) = input.title { validate_title(t)?; }
-        if let Some(ref s) = input.slug { validate_slug(s)?; }
+        if let Some(ref t) = input.title {
+            validate_title(t)?;
+        }
+        if let Some(ref s) = input.slug {
+            validate_slug(s)?;
+        }
         if let Some(ref c) = input.content_markdown {
-            if c.len() > MAX_CONTENT_SIZE { return Err("Content too large (max 2MB)".into()); }
+            if c.len() > MAX_CONTENT_SIZE {
+                return Err("Content too large (max 2MB)".into());
+            }
         }
         let db = ctx.data::<DynDb>()?;
         let post = post_service::update_post(db, &id, input).await?;

@@ -1,0 +1,184 @@
+use sha2::{Digest, Sha256};
+
+use crate::db::{DbValue, DynDb};
+
+/// Generate a daily visitor hash from IP + User-Agent + date.
+/// This creates a unique-per-day identifier without storing PII.
+pub fn visitor_hash(ip: &str, user_agent: &str) -> String {
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let mut hasher = Sha256::new();
+    hasher.update(ip.as_bytes());
+    hasher.update(b"|");
+    hasher.update(user_agent.as_bytes());
+    hasher.update(b"|");
+    hasher.update(today.as_bytes());
+    hex::encode(hasher.finalize())[..16].to_string()
+}
+
+/// Crude country lookup from Accept-Language header.
+/// For real geolocation, use a GeoIP database or Cloudflare headers.
+pub fn country_from_headers(
+    accept_language: Option<&str>,
+    cf_country: Option<&str>,
+) -> String {
+    // Prefer Cloudflare's CF-IPCountry header if behind CF
+    if let Some(country) = cf_country {
+        if !country.is_empty() && country != "XX" {
+            return country.to_uppercase();
+        }
+    }
+    // Fallback: extract primary language region
+    if let Some(lang) = accept_language {
+        // e.g. "en-US,en;q=0.9" → "US"
+        if let Some(primary) = lang.split(',').next() {
+            if let Some(region) = primary.split('-').nth(1) {
+                let r = region.split(';').next().unwrap_or("").trim().to_uppercase();
+                if r.len() == 2 {
+                    return r;
+                }
+            }
+        }
+    }
+    "XX".to_string()
+}
+
+/// Record a page view.
+pub async fn record_view(
+    db: &DynDb,
+    page_path: &str,
+    hash: &str,
+    country: &str,
+) -> anyhow::Result<()> {
+    db.execute(
+        "INSERT INTO page_views (page_path, visitor_hash, country) VALUES (?1, ?2, ?3)",
+        vec![
+            DbValue::Text(page_path.to_string()),
+            DbValue::Text(hash.to_string()),
+            DbValue::Text(country.to_string()),
+        ],
+    )
+    .await?;
+    Ok(())
+}
+
+/// Update read time for the most recent view matching this hash + path.
+pub async fn update_read_time(
+    db: &DynDb,
+    page_path: &str,
+    hash: &str,
+    seconds: i64,
+) -> anyhow::Result<()> {
+    db.execute(
+        "UPDATE page_views SET read_time_seconds = ?1
+         WHERE id = (SELECT id FROM page_views WHERE page_path = ?2 AND visitor_hash = ?3 ORDER BY created_at DESC LIMIT 1)",
+        vec![
+            DbValue::Integer(seconds.min(3600)), // cap at 1 hour
+            DbValue::Text(page_path.to_string()),
+            DbValue::Text(hash.to_string()),
+        ],
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct DailyStat {
+    pub date: String,
+    pub views: i64,
+    pub unique_visitors: i64,
+    pub avg_read_time: f64,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct CountryStat {
+    pub country: String,
+    pub views: i64,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct PageStat {
+    pub page_path: String,
+    pub views: i64,
+    pub avg_read_time: f64,
+}
+
+/// Get daily stats for the last N days.
+pub async fn daily_stats(db: &DynDb, days: i64) -> anyhow::Result<Vec<DailyStat>> {
+    let rows = db
+        .query(
+            "SELECT
+                date(created_at) as day,
+                COUNT(*) as views,
+                COUNT(DISTINCT visitor_hash) as uniques,
+                ROUND(AVG(CASE WHEN read_time_seconds > 0 THEN read_time_seconds ELSE NULL END), 1) as avg_rt
+             FROM page_views
+             WHERE created_at >= datetime('now', ?1)
+             GROUP BY day ORDER BY day",
+            vec![DbValue::Text(format!("-{days} days"))],
+        )
+        .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| DailyStat {
+            date: r.get_string("day").unwrap_or_default(),
+            views: r.get_i64("views").unwrap_or(0),
+            unique_visitors: r.get_i64("uniques").unwrap_or(0),
+            avg_read_time: match r.get("avg_rt") {
+                Some(crate::db::DbValue::Real(f)) => *f,
+                Some(crate::db::DbValue::Integer(n)) => *n as f64,
+                _ => 0.0,
+            },
+        })
+        .collect())
+}
+
+/// Get top countries.
+pub async fn country_stats(db: &DynDb, days: i64) -> anyhow::Result<Vec<CountryStat>> {
+    let rows = db
+        .query(
+            "SELECT country, COUNT(*) as views
+             FROM page_views
+             WHERE created_at >= datetime('now', ?1) AND country != 'XX'
+             GROUP BY country ORDER BY views DESC LIMIT 20",
+            vec![DbValue::Text(format!("-{days} days"))],
+        )
+        .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| CountryStat {
+            country: r.get_string("country").unwrap_or_default(),
+            views: r.get_i64("views").unwrap_or(0),
+        })
+        .collect())
+}
+
+/// Get top pages.
+pub async fn top_pages(db: &DynDb, days: i64) -> anyhow::Result<Vec<PageStat>> {
+    let rows = db
+        .query(
+            "SELECT
+                page_path,
+                COUNT(*) as views,
+                ROUND(AVG(CASE WHEN read_time_seconds > 0 THEN read_time_seconds ELSE NULL END), 1) as avg_rt
+             FROM page_views
+             WHERE created_at >= datetime('now', ?1)
+             GROUP BY page_path ORDER BY views DESC LIMIT 20",
+            vec![DbValue::Text(format!("-{days} days"))],
+        )
+        .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| PageStat {
+            page_path: r.get_string("page_path").unwrap_or_default(),
+            views: r.get_i64("views").unwrap_or(0),
+            avg_read_time: match r.get("avg_rt") {
+                Some(crate::db::DbValue::Real(f)) => *f,
+                Some(crate::db::DbValue::Integer(n)) => *n as f64,
+                _ => 0.0,
+            },
+        })
+        .collect())
+}

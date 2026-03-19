@@ -1,0 +1,26 @@
+---
+interface Props {
+  query?: string;
+}
+const { query = "" } = Astro.props;
+---
+
+<form action="/search" method="GET" class="relative">
+  <label for="search-input" class="sr-only">Search</label>
+  <input
+    type="text"
+    id="search-input"
+    name="q"
+    value={query}
+    placeholder="Search for anything..."
+    autocomplete="off"
+    class="w-full min-h-12 bg-transparent border border-[var(--color-border)] rounded-md py-3 px-4 pr-14 text-base placeholder:opacity-50 focus:outline-2 focus:outline-offset-1 focus:outline-dashed focus:outline-[var(--color-accent)] transition-colors"
+  />
+  <button
+    type="submit"
+    class="tap-target absolute right-1 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100 hover:text-[var(--color-accent)] transition-all cursor-pointer"
+    aria-label="Search"
+  >
+    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+  </button>
+</form>

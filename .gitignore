@@ -1,0 +1,29 @@
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Rust
+backend/target/
+backend/blog.db
+backend/uploads/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/.astro/
+backend/.astro/
+.vite/
+
+# Serena
+.serena/
+
+# Claude
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.log

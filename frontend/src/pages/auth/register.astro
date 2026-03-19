@@ -1,0 +1,82 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="Register">
+  <div class="app-layout py-8">
+    <nav class="mb-6 text-sm opacity-70">
+      <a href="/" class="hover:text-[var(--color-accent)]">Home</a>
+      <span class="mx-1">&gt;</span>
+      <span>Register</span>
+    </nav>
+
+    <h1 class="text-2xl sm:text-3xl font-bold mb-2">Register Passkey</h1>
+    <p class="text-sm opacity-70 mb-8">Set up a passkey for your admin-created account. No password needed.</p>
+
+    <div class="max-w-sm">
+      <label for="username" class="block text-sm font-medium mb-1">Username</label>
+      <input
+        type="text"
+        id="username"
+        class="w-full bg-transparent border border-[var(--color-border)] rounded-md py-2 px-3 text-sm mb-4 focus:outline-2 focus:outline-offset-1 focus:outline-dashed focus:outline-[var(--color-accent)]"
+        placeholder="choose a username"
+      />
+
+      <label for="display-name" class="block text-sm font-medium mb-1">Display Name</label>
+      <input
+        type="text"
+        id="display-name"
+        class="w-full bg-transparent border border-[var(--color-border)] rounded-md py-2 px-3 text-sm mb-6 focus:outline-2 focus:outline-offset-1 focus:outline-dashed focus:outline-[var(--color-accent)]"
+        placeholder="your name"
+      />
+
+      <button id="register-btn" class="w-full py-2 px-4 bg-[var(--color-accent)] text-white rounded-md text-sm font-medium hover:opacity-80 transition-opacity cursor-pointer">
+        Register with Passkey
+      </button>
+
+      <p class="mt-6 text-sm opacity-60">
+        Already registered?
+        <a href="/auth/login" class="underline decoration-dashed underline-offset-4 hover:text-[var(--color-accent)]">Sign in</a>
+      </p>
+    </div>
+
+    <p id="register-status" class="mt-4 text-sm hidden"></p>
+  </div>
+
+  <script>
+    import { register } from "../../lib/webauthn";
+
+    const btn = document.getElementById("register-btn")!;
+    const status = document.getElementById("register-status")!;
+
+    btn.addEventListener("click", async () => {
+      const username = (document.getElementById("username") as HTMLInputElement).value.trim();
+      const displayName = (document.getElementById("display-name") as HTMLInputElement).value.trim();
+
+      if (!username || !displayName) {
+        status.textContent = "Please fill in both fields.";
+        status.style.color = "var(--color-accent)";
+        status.classList.remove("hidden");
+        return;
+      }
+
+      btn.textContent = "Waiting for passkey...";
+      (btn as HTMLButtonElement).disabled = true;
+      status.classList.add("hidden");
+
+      try {
+        const result = await register(username, displayName);
+        status.textContent = `Registered as ${result.username}! Redirecting...`;
+        status.style.color = "";
+        status.classList.remove("hidden");
+        setTimeout(() => (window.location.href = "/admin"), 1000);
+      } catch (err: any) {
+        status.textContent = err.message || "Registration failed.";
+        status.style.color = "var(--color-accent)";
+        status.classList.remove("hidden");
+        btn.textContent = "Register with Passkey";
+        (btn as HTMLButtonElement).disabled = false;
+      }
+    });
+  </script>
+</BaseLayout>

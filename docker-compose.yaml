@@ -1,0 +1,63 @@
+version: "3.8"
+
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "3000:3000"
+    environment:
+      - APP_ENV=${APP_ENV:-default}
+      - CONFIG_DIR=/app/config
+      - DATABASE_URL=${DATABASE_URL:-file:/app/data/blog.db}
+      - SESSION_SECRET=${SESSION_SECRET}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_DISPLAY_NAME=${ADMIN_DISPLAY_NAME:-Administrator}
+      - GRAPHQL_SECRET=${GRAPHQL_SECRET}
+      - ADMIN_SECRET=${ADMIN_SECRET}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - PINECONE_API_KEY=${PINECONE_API_KEY}
+      - PINECONE_INDEX_HOST=${PINECONE_INDEX_HOST}
+      - CDN_URL=${CDN_URL}
+      - CF_ZONE_ID=${CF_ZONE_ID}
+      - CF_API_TOKEN=${CF_API_TOKEN}
+      - D1_ACCOUNT_ID=${D1_ACCOUNT_ID}
+      - D1_DATABASE_ID=${D1_DATABASE_ID}
+      - D1_API_TOKEN=${D1_API_TOKEN}
+    volumes:
+      - blog-data:/app/data
+      - blog-uploads:/app/uploads
+      - ./config:/app/config:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        PUBLIC_BACKEND_URL: http://backend:3000
+        GRAPHQL_SECRET: ${GRAPHQL_SECRET}
+        ADMIN_SECRET: ${ADMIN_SECRET}
+    ports:
+      - "4321:4321"
+    environment:
+      - PUBLIC_BACKEND_URL=http://backend:3000
+      - GRAPHQL_SECRET=${GRAPHQL_SECRET}
+      - ADMIN_SECRET=${ADMIN_SECRET}
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4321/health').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  blog-data:
+  blog-uploads:

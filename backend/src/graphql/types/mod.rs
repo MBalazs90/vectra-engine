@@ -1,0 +1,112 @@
+use async_graphql::{InputObject, SimpleObject, Enum};
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct Post {
+    pub id: String,
+    pub title: String,
+    pub slug: String,
+    pub content_markdown: String,
+    pub content_html: String,
+    pub excerpt: String,
+    pub status: PostStatus,
+    pub author: Option<User>,
+    pub category: Option<Category>,
+    pub tags: Vec<Tag>,
+    pub published_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// AI-generated SEO title (populated on publish).
+    pub seo_title: Option<String>,
+    /// AI-generated meta description.
+    pub meta_description: Option<String>,
+    /// AI-generated JSON-LD structured data.
+    pub json_ld: Option<String>,
+    /// AI-generated OG image alt text.
+    pub og_image_alt: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+pub enum PostStatus {
+    Draft,
+    Published,
+}
+
+impl PostStatus {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PostStatus::Draft => "draft",
+            PostStatus::Published => "published",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "published" => PostStatus::Published,
+            _ => PostStatus::Draft,
+        }
+    }
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct User {
+    pub id: String,
+    pub username: String,
+    pub display_name: String,
+    pub role: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct Category {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct Tag {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct PostConnection {
+    pub nodes: Vec<Post>,
+    pub total_count: i64,
+    pub has_next_page: bool,
+}
+
+#[derive(Debug, InputObject)]
+pub struct CreatePostInput {
+    pub title: String,
+    pub slug: String,
+    pub content_markdown: String,
+    pub excerpt: Option<String>,
+    pub category_id: Option<String>,
+    pub tag_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, InputObject)]
+pub struct UpdatePostInput {
+    pub title: Option<String>,
+    pub slug: Option<String>,
+    pub content_markdown: Option<String>,
+    pub excerpt: Option<String>,
+    pub category_id: Option<String>,
+    pub tag_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, InputObject)]
+pub struct CreateCategoryInput {
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, InputObject)]
+pub struct CreateTagInput {
+    pub name: String,
+    pub slug: String,
+}

@@ -1,0 +1,52 @@
+[package]
+name = "backend"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Web framework
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "fs", "set-header"] }
+axum-extra = { version = "0.10", features = ["multipart"] }
+
+# GraphQL
+async-graphql = "7"
+async-graphql-axum = "7"
+
+# Database
+libsql = "0.6"
+
+# Auth
+webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation"] }
+webauthn-rs-proto = "0.5"
+tower-sessions = "0.15"
+tower-sessions-memory-store = "0.15"
+time = "0.3"
+totp-rs = { version = "5", features = ["qr", "gen_secret"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Markdown
+pulldown-cmark = "0.12"
+
+# HTTP client (for Pinecone, D1, OpenAI)
+reqwest = { version = "0.12", features = ["json"] }
+
+# Utilities
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+hex = "0.4"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+dotenvy = "0.15"
+config = "0.14"
+url = "2"
+anyhow = "1"
+base64 = "0.22"
+http = "1"
+image = { version = "0.25", default-features = false, features = ["webp", "avif", "jpeg", "png", "gif", "rayon"] }

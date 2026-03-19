@@ -1,0 +1,4 @@
+target/
+blog.db
+uploads/
+.env

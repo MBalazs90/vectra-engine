@@ -1,0 +1,322 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-accent: var(--accent);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --font-app: "Google Sans Code", "IBM Plex Mono", monospace;
+}
+
+/* ── Light theme (default) ── */
+:root,
+html[data-theme="light"] {
+  --background: #fdfdfd;
+  --foreground: #282728;
+  --accent: #006cac;
+  --muted: #e6e6e6;
+  --border: #ece9e9;
+}
+
+/* ── Dark theme ── */
+html[data-theme="dark"] {
+  --background: #212737;
+  --foreground: #eaedf3;
+  --accent: #ff6b01;
+  --muted: #343f60;
+  --border: #ab4b08;
+}
+
+/* ── Base ── */
+html {
+  overflow-y: scroll;
+  scroll-behavior: smooth;
+  /* Enforce 16px minimum for mobile-first indexing */
+  font-size: 100%; /* = 16px on all browsers */
+}
+
+body {
+  font-family: var(--font-app);
+  font-size: 1rem; /* 16px base */
+  line-height: 1.6;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
+
+/* ── Mobile-first tap targets ──
+   Google requires min 48x48px touch targets.
+   Apply to all interactive elements via min-height/min-width. */
+a,
+button,
+[role="button"],
+input,
+select,
+textarea,
+summary {
+  min-height: 48px;
+  /* Inline links in prose don't need min-height — override below */
+}
+
+/* Inline text links and buttons don't need 48px block size */
+p a, li a, dd a, dt a, blockquote a, td a,
+.app-prose a,
+.inline-target {
+  min-height: auto;
+}
+
+/* Icon-only buttons and nav links get explicit tap padding */
+.tap-target {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+}
+
+::selection {
+  background-color: var(--color-accent);
+  background-color: color-mix(in oklab, var(--color-accent) 25%, transparent);
+  color: var(--color-foreground);
+}
+
+/* ── Utilities ── */
+.max-w-app {
+  max-width: 48rem; /* 768px */
+}
+
+.app-layout {
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
+  max-width: 48rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.active-nav {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+}
+
+/* ── Focus ── */
+a:focus-visible,
+button:focus-visible {
+  outline-width: 2px;
+  outline-offset: 1px;
+  outline-style: dashed;
+  outline-color: currentColor;
+}
+
+/* ── Borders ── */
+*,
+::after,
+::before {
+  border-color: var(--color-border);
+}
+
+/* ── Scrollbar ── */
+html {
+  scrollbar-color: auto;
+}
+html[data-theme="dark"] {
+  scrollbar-color: var(--color-muted) var(--color-background);
+}
+
+/* ── Prose (article content) ── */
+.app-prose {
+  line-height: 1.75;
+}
+
+.app-prose h2,
+.app-prose h3,
+.app-prose h4 {
+  color: var(--color-foreground);
+  margin-bottom: 0.75rem;
+  font-weight: 700;
+}
+
+.app-prose h2 {
+  font-size: 1.5rem;
+  margin-top: 2.5rem;
+}
+
+.app-prose h3 {
+  font-size: 1.25rem;
+  font-style: italic;
+  margin-top: 2rem;
+}
+
+.app-prose a {
+  color: var(--color-foreground);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 4px;
+  transition: color 0.15s;
+}
+
+.app-prose a:hover {
+  color: var(--color-accent);
+}
+
+.app-prose p {
+  margin-bottom: 1.25rem;
+}
+
+.app-prose ul,
+.app-prose ol {
+  padding-left: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.app-prose ul {
+  list-style-type: disc;
+}
+
+.app-prose ol {
+  list-style-type: decimal;
+}
+
+.app-prose li {
+  margin-bottom: 0.25rem;
+}
+
+.app-prose li::marker {
+  color: var(--color-accent);
+}
+
+.app-prose blockquote {
+  border-left: 3px solid var(--color-accent);
+  padding-left: 1.25rem;
+  margin: 1.5rem 0;
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.app-prose img {
+  max-width: 100%;
+  border-radius: 0.25rem;
+  margin: 1.5rem 0;
+}
+
+/* Code */
+.app-prose code {
+  font-family: var(--font-app);
+  background-color: var(--color-muted);
+  padding: 0.15em 0.35em;
+  border-radius: 0.25rem;
+  font-size: 0.875em;
+  word-break: break-all;
+}
+
+.app-prose pre {
+  padding: 1.25rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 1.5rem 0;
+}
+
+.app-prose pre code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  word-break: normal;
+}
+
+/* Definition list (Q&A, :::dl) */
+.app-prose dl {
+  margin: 1.5rem 0;
+}
+
+.app-prose dt {
+  font-weight: 700;
+  margin-top: 1rem;
+}
+
+.app-prose dt:first-child {
+  margin-top: 0;
+}
+
+.app-prose dd {
+  margin-left: 0;
+  padding-left: 1.25rem;
+  border-left: 2px solid var(--color-accent);
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+/* Summary box (:::summary) */
+.app-prose aside.summary {
+  background-color: color-mix(in oklab, var(--color-accent) 8%, var(--color-background));
+  border-left: 3px solid var(--color-accent);
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+  border-radius: 0 0.25rem 0.25rem 0;
+}
+
+.app-prose aside.summary p:last-child {
+  margin-bottom: 0;
+}
+
+/* Note box (:::note) */
+.app-prose aside.note {
+  background-color: color-mix(in oklab, var(--color-muted) 40%, var(--color-background));
+  border: 1px solid var(--color-border);
+  padding: 1rem 1.25rem;
+  margin: 1.5rem 0;
+  border-radius: 0.25rem;
+}
+
+.app-prose aside.note p:last-child {
+  margin-bottom: 0;
+}
+
+/* Generic aside (:::whatever) */
+.app-prose aside {
+  margin: 1.5rem 0;
+}
+
+.app-prose aside p:last-child {
+  margin-bottom: 0;
+}
+
+/* ── Tag ── */
+.tag-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  font-size: 0.9375rem;
+  min-height: 48px;
+  transition: all 0.15s;
+}
+.tag-link:hover {
+  color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+/* ── Button ── */
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 48px;
+  padding: 0.5rem 0;
+  font-size: 1rem;
+  color: var(--color-foreground);
+  transition: color 0.15s;
+}
+.link-btn:hover {
+  color: var(--color-accent);
+}
+.link-btn:focus-visible {
+  outline-width: 2px;
+  outline-offset: 1px;
+  outline-style: dashed;
+  outline-color: currentColor;
+}

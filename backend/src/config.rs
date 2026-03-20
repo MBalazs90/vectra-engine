@@ -2,16 +2,8 @@ use std::env;
 
 use serde::Deserialize;
 
-/// Application configuration loaded from YAML + env vars.
-///
-/// Load order (later overrides earlier):
-/// 1. `config/default.yaml`
-/// 2. `config/{APP_ENV}.yaml` (staging, production, etc.)
-/// 3. Environment variables (flat: `SERVER__HOST`, `AUTH__RP_ID`, etc.)
-/// 4. `.env` file (via dotenvy, loaded before this)
-///
-/// YAML values can reference env vars with `${VAR_NAME}` syntax.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct Config {
     pub server: ServerConfig,
     pub database: DatabaseConfig,
@@ -25,17 +17,37 @@ pub struct Config {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
 }
 
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            host: "127.0.0.1".into(),
+            port: 3000,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct DatabaseConfig {
     pub url: String,
 }
 
+impl Default for DatabaseConfig {
+    fn default() -> Self {
+        Self {
+            url: "file:blog.db".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct AuthConfig {
     pub rp_id: String,
     pub rp_origin: String,
@@ -44,51 +56,67 @@ pub struct AuthConfig {
     pub admin_display_name: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+impl Default for AuthConfig {
+    fn default() -> Self {
+        Self {
+            rp_id: "localhost".into(),
+            rp_origin: "http://localhost:4321".into(),
+            session_secret: "dev-secret-change-in-production-must-be-64-bytes-long-at-least!!"
+                .into(),
+            admin_username: "admin".into(),
+            admin_display_name: "Administrator".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct SecurityConfig {
-    #[serde(default)]
     pub graphql_secret: String,
-    #[serde(default)]
     pub admin_secret: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct CdnConfig {
-    #[serde(default)]
     pub url: String,
-    #[serde(default)]
     pub cf_zone_id: String,
-    #[serde(default)]
     pub cf_api_token: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct D1Config {
-    #[serde(default)]
     pub account_id: String,
-    #[serde(default)]
     pub database_id: String,
-    #[serde(default)]
     pub api_token: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct PineconeConfig {
-    #[serde(default)]
     pub api_key: String,
-    #[serde(default)]
     pub index_host: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
 pub struct OpenAiConfig {
-    #[serde(default)]
     pub api_key: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
 pub struct LoggingConfig {
     pub level: String,
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        Self {
+            level: "backend=info,tower_http=info".into(),
+        }
+    }
 }
 
 impl Config {
@@ -99,12 +127,8 @@ impl Config {
         let config_dir = env::var("CONFIG_DIR").unwrap_or_else(|_| "../config".into());
 
         let builder = config::Config::builder()
-            // 1. Default config
             .add_source(config::File::with_name(&format!("{config_dir}/default")).required(false))
-            // 2. Environment-specific config
             .add_source(config::File::with_name(&format!("{config_dir}/{app_env}")).required(false))
-            // 3. Environment variables (separator: __ maps to nested keys)
-            //    e.g. SERVER__PORT=8080 → server.port = 8080
             .add_source(
                 config::Environment::default()
                     .separator("__")
@@ -112,15 +136,12 @@ impl Config {
             );
 
         let raw = builder.build()?;
-
-        // Deserialize, then expand ${VAR} references in string values
         let mut cfg: Config = raw.try_deserialize()?;
         cfg.expand_env_vars();
 
         Ok(cfg)
     }
 
-    /// Replace `${VAR_NAME}` patterns with actual env var values.
     fn expand_env_vars(&mut self) {
         expand(&mut self.server.host);
         expand(&mut self.database.url);
@@ -150,8 +171,6 @@ impl Config {
     pub fn is_production(&self) -> bool {
         !self.auth.rp_origin.contains("localhost")
     }
-
-    // Helper accessors for optional values (empty string → None)
 
     pub fn cdn_url(&self) -> Option<&str> {
         non_empty(&self.cdn.url)
@@ -201,7 +220,6 @@ fn non_empty(s: &str) -> Option<&str> {
     if s.is_empty() { None } else { Some(s) }
 }
 
-/// Expand `${VAR_NAME}` patterns in a string with env var values.
 fn expand(s: &mut String) {
     let mut result = s.clone();
     while let Some(start) = result.find("${") {

@@ -124,15 +124,34 @@ jobs:
         env:
           PULUMI_ACCESS_TOKEN: ${{ secrets.PULUMI_ACCESS_TOKEN }}
 
+      - name: Wait for ECS service to stabilize
+        run: |
+          echo "Waiting for service to stabilize..."
+          aws ecs wait services-stable \
+            --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
+            --services vectra \
+            --region ${{ env.AWS_REGION }}
+
       - name: Update Cloudflare DNS
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
         run: |
-          TASK_ARN=$(aws ecs list-tasks \
-            --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
-            --service-name vectra --desired-status RUNNING \
-            --query "taskArns[0]" --output text --region ${{ env.AWS_REGION }})
+          # Wait for a running task
+          for i in 1 2 3 4 5; do
+            TASK_ARN=$(aws ecs list-tasks \
+              --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
+              --service-name vectra --desired-status RUNNING \
+              --query "taskArns[0]" --output text --region ${{ env.AWS_REGION }})
+            if [ -n "$TASK_ARN" ] && [ "$TASK_ARN" != "None" ]; then break; fi
+            echo "No running task yet, waiting 10s... ($i/5)"
+            sleep 10
+          done
+
+          if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
+            echo "ERROR: No running task found"
+            exit 1
+          fi
 
           ENI_ID=$(aws ecs describe-tasks \
             --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \

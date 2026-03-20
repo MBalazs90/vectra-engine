@@ -12,3 +12,11 @@ config:
   vectra-infra:adminUsername: admin
   vectra-infra:cpu: "512"
   vectra-infra:memory: "1024"
+  vectra-infra:sessionSecret:
+    secure: AAABAF35DOtbPD1+RkR0OQC4q3NVJg2lxq/UTauXYgGnAvWSwLa13x2c+GbFoLd3EJpusjrxy3hn53llJ9i5KQpgiFZAJ/+KRUIPl4poYY/NkEOkU+kBS8SIj99FKDEE
+  vectra-infra:graphqlSecret:
+    secure: AAABAKHgFYQhboRHpxHevuVhA6LrScjw8tnaW27QR0r/hfyDWMGa0k+8oW5WhkYQzUiwsvph9vmP99XiPEAn5Q==
+  vectra-infra:adminSecret:
+    secure: AAABAG6eKf09tuXU0EF40v4rRoC4PeSvvLDJ5HTUk5b/3Z0OZJMhgtm7porPz+Qw7aa9iHo5Pxi87720IxjilA==
+  vectra-infra:openaiApiKey:
+    secure: AAABADlCxfuYLVWXh7qvT7k7nvIA7/SeOb/MJYSpb6I=

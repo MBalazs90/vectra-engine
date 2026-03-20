@@ -85,7 +85,22 @@ jobs:
             --query "Stacks[0].StackStatus" --output text \
             --region ${{ env.AWS_REGION }} 2>/dev/null || echo "DOES_NOT_EXIST")
           echo "Stack status: $STATUS"
-          if [ "$STATUS" = "ROLLBACK_COMPLETE" ] || [ "$STATUS" = "DELETE_FAILED" ]; then
+
+          # Wait if stack is mid-operation
+          case "$STATUS" in
+            *_IN_PROGRESS)
+              echo "Stack is $STATUS — waiting for it to finish..."
+              aws cloudformation wait stack-$( echo "$STATUS" | grep -q CREATE && echo "create" || echo "update" )-complete \
+                --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              STATUS=$(aws cloudformation describe-stacks \
+                --stack-name ${{ env.STACK_NAME }} \
+                --query "Stacks[0].StackStatus" --output text \
+                --region ${{ env.AWS_REGION }} 2>/dev/null || echo "DOES_NOT_EXIST")
+              echo "Stack status after wait: $STATUS"
+              ;;
+          esac
+
+          if [ "$STATUS" = "ROLLBACK_COMPLETE" ] || [ "$STATUS" = "DELETE_FAILED" ] || [ "$STATUS" = "ROLLBACK_FAILED" ]; then
             echo "Deleting failed stack..."
             aws cloudformation delete-stack --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }}
             aws cloudformation wait stack-delete-complete --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }}

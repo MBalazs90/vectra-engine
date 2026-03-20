@@ -8,20 +8,31 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (secret) {
     const gatePrefix = `/gate-${secret}`;
 
-    if (pathname.startsWith(gatePrefix + "/admin") || pathname.startsWith(gatePrefix + "/auth")) {
-      const realPath = pathname.slice(gatePrefix.length);
-      return context.rewrite(realPath);
+    // Visiting /gate-{secret} sets a cookie and redirects to /admin
+    if (pathname.startsWith(gatePrefix)) {
+      const realPath = pathname.slice(gatePrefix.length) || "/admin";
+      return new Response(null, {
+        status: 302,
+        headers: {
+          "Location": realPath,
+          "Set-Cookie": `admin_gate=${secret}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`,
+        },
+      });
     }
 
+    // Block /admin and /auth unless gate cookie is present
     if (pathname.startsWith("/admin") || pathname.startsWith("/auth")) {
-      return new Response("Not Found", { status: 404 });
+      const cookies = context.request.headers.get("cookie") || "";
+      const hasGate = cookies.includes(`admin_gate=${secret}`);
+      if (!hasGate) {
+        return new Response("Not Found", { status: 404 });
+      }
     }
   }
 
   const response = await next();
 
   // ── Edge caching for public pages ──
-  // Admin/auth pages are never cached. Public pages cached for 60s with 5min stale-while-revalidate.
   if (!pathname.startsWith("/admin") && !pathname.startsWith("/auth") && !pathname.startsWith("/api") && !pathname.startsWith("/gate-")) {
     response.headers.set("CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   }

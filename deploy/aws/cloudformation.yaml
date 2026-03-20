@@ -1,38 +1,32 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Vectra Blog Engine - ECS Fargate Backend
+Description: Vectra Blog Engine - Backend + Frontend on ECS Fargate
 
 Parameters:
   ClusterArn:
     Type: String
     Default: arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01
 
-  ImageUri:
+  BackendImageUri:
     Type: String
-    Description: Full ECR image URI with tag
+    Description: Backend ECR image URI
+
+  FrontendImageUri:
+    Type: String
+    Description: Frontend ECR image URI
 
   VpcId:
     Type: AWS::EC2::VPC::Id
-    Description: VPC to deploy into
 
   SubnetIds:
     Type: List<AWS::EC2::Subnet::Id>
-    Description: Public subnets for the Fargate task
-
-  DesiredCount:
-    Type: Number
-    Default: 1
 
   Cpu:
     Type: String
-    Default: "256"
+    Default: "512"
 
   Memory:
     Type: String
-    Default: "512"
-
-  ContainerPort:
-    Type: Number
-    Default: 3000
+    Default: "1024"
 
   SessionSecret:
     Type: String
@@ -59,23 +53,25 @@ Parameters:
 
   RpId:
     Type: String
-    Description: WebAuthn relying party domain
 
   RpOrigin:
     Type: String
-    Description: Full origin URL
 
 Resources:
   # ── Security Group ──
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Vectra backend - allow port 3000 from anywhere (Cloudflare)
+      GroupDescription: Vectra - allow 3000 + 4321
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
-          FromPort: !Ref ContainerPort
-          ToPort: !Ref ContainerPort
+          FromPort: 3000
+          ToPort: 3000
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 4321
+          ToPort: 4321
           CidrIp: 0.0.0.0/0
 
   # ── IAM ──
@@ -109,14 +105,14 @@ Resources:
   LogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: /ecs/vectra-backend
+      LogGroupName: /ecs/vectra
       RetentionInDays: 7
 
-  # ── Task Definition ──
+  # ── Task Definition (both containers share localhost networking) ──
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
-      Family: vectra-backend
+      Family: vectra
       NetworkMode: awsvpc
       RequiresCompatibilities:
         - FARGATE
@@ -125,11 +121,12 @@ Resources:
       ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
       TaskRoleArn: !GetAtt TaskRole.Arn
       ContainerDefinitions:
+        # ── Backend (Rust) ──
         - Name: backend
-          Image: !Ref ImageUri
+          Image: !Ref BackendImageUri
           Essential: true
           PortMappings:
-            - ContainerPort: !Ref ContainerPort
+            - ContainerPort: 3000
               Protocol: tcp
           Environment:
             - Name: APP_ENV
@@ -137,7 +134,7 @@ Resources:
             - Name: SERVER__HOST
               Value: "0.0.0.0"
             - Name: SERVER__PORT
-              Value: !Sub "${ContainerPort}"
+              Value: "3000"
             - Name: DATABASE__URL
               Value: "file:blog.db"
             - Name: AUTH__RP_ID
@@ -161,7 +158,7 @@ Resources:
           HealthCheck:
             Command:
               - CMD-SHELL
-              - !Sub "curl -f http://localhost:${ContainerPort}/health || exit 1"
+              - "curl -f http://localhost:3000/health || exit 1"
             Interval: 30
             Timeout: 5
             Retries: 3
@@ -173,14 +170,52 @@ Resources:
               awslogs-region: !Ref "AWS::Region"
               awslogs-stream-prefix: backend
 
+        # ── Frontend (Astro/Node) ──
+        - Name: frontend
+          Image: !Ref FrontendImageUri
+          Essential: true
+          DependsOn:
+            - ContainerName: backend
+              Condition: HEALTHY
+          PortMappings:
+            - ContainerPort: 4321
+              Protocol: tcp
+          Environment:
+            - Name: HOST
+              Value: "0.0.0.0"
+            - Name: PORT
+              Value: "4321"
+            - Name: PUBLIC_BACKEND_URL
+              Value: "http://localhost:3000"
+            - Name: GRAPHQL_SECRET
+              Value: !Ref GraphqlSecret
+            - Name: ADMIN_SECRET
+              Value: !Ref AdminSecret
+            - Name: SITE_URL
+              Value: !Ref RpOrigin
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - "node -e \"fetch('http://localhost:4321/health').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))\""
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 15
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref "AWS::Region"
+              awslogs-stream-prefix: frontend
+
   # ── ECS Service ──
   Service:
     Type: AWS::ECS::Service
     Properties:
-      ServiceName: vectra-backend
+      ServiceName: vectra
       Cluster: !Ref ClusterArn
       TaskDefinition: !Ref TaskDefinition
-      DesiredCount: !Ref DesiredCount
+      DesiredCount: 1
       LaunchType: FARGATE
       NetworkConfiguration:
         AwsvpcConfiguration:
@@ -194,13 +229,6 @@ Resources:
 
 Outputs:
   ServiceName:
-    Description: ECS Service name
     Value: !Ref Service
-
-  SecurityGroupId:
-    Description: Task security group ID
-    Value: !Ref TaskSecurityGroup
-
   LogGroupName:
-    Description: CloudWatch log group
     Value: !Ref LogGroup

@@ -12,28 +12,23 @@ env:
   AWS_REGION: eu-west-1
   ECR_REGISTRY: 983686533151.dkr.ecr.eu-west-1.amazonaws.com
   ECR_REPOSITORY: bm-infra/vectra
-  STACK_NAME: vectra-backend
+  STACK_NAME: vectra
 
 permissions:
   id-token: write
   contents: read
 
 jobs:
-  backend:
-    name: Backend (Rust)
+  backend-check:
+    name: Backend Lint & Test
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
-
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo registry & build
-        uses: actions/cache@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
@@ -41,82 +36,106 @@ jobs:
             backend/target
           key: ${{ runner.os }}-cargo-${{ hashFiles('backend/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-
+      - run: cargo fmt --check
+      - run: cargo clippy -- -D warnings
+      - run: cargo test
 
-      - name: Check formatting
-        run: cargo fmt --check
+  frontend-check:
+    name: Frontend Build Check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx astro build
 
-      - name: Clippy lint
-        run: cargo clippy -- -D warnings
+  deploy:
+    name: Deploy to ECS Fargate
+    needs: [backend-check, frontend-check]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
-      - name: Run tests
-        run: cargo test
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Configure AWS credentials (OIDC)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          role-session-name: github-actions-vectra-backend
+          role-session-name: github-actions-vectra
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to Amazon ECR
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: aws ecr get-login-password --region ${{ env.AWS_REGION }} | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}
 
       - name: Set up Docker Buildx
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and push Docker image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Build and push backend image
         uses: docker/build-push-action@v6
         with:
           context: backend
           push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:backend-${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:frontend-${{ github.sha }}
+          build-args: |
+            PUBLIC_BACKEND_URL=http://localhost:3000
+            GRAPHQL_SECRET=${{ secrets.GRAPHQL_SECRET }}
+            ADMIN_SECRET=${{ secrets.ADMIN_SECRET }}
+            SITE_URL=https://blog.bal4zs.me
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
 
       - name: Clean up failed CloudFormation stack if needed
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           STATUS=$(aws cloudformation describe-stacks \
             --stack-name ${{ env.STACK_NAME }} \
             --query "Stacks[0].StackStatus" --output text \
             --region ${{ env.AWS_REGION }} 2>/dev/null || echo "DOES_NOT_EXIST")
           echo "Stack status: $STATUS"
-
-          # Wait if stack is mid-operation
           case "$STATUS" in
             *_IN_PROGRESS)
-              echo "Stack is $STATUS — waiting for it to finish..."
-              aws cloudformation wait stack-$( echo "$STATUS" | grep -q CREATE && echo "create" || echo "update" )-complete \
+              echo "Waiting for $STATUS to finish..."
+              aws cloudformation wait stack-$(echo "$STATUS" | grep -q CREATE && echo "create" || echo "update")-complete \
                 --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }} 2>/dev/null || true
               STATUS=$(aws cloudformation describe-stacks \
                 --stack-name ${{ env.STACK_NAME }} \
                 --query "Stacks[0].StackStatus" --output text \
                 --region ${{ env.AWS_REGION }} 2>/dev/null || echo "DOES_NOT_EXIST")
-              echo "Stack status after wait: $STATUS"
+              echo "Status after wait: $STATUS"
               ;;
           esac
-
           if [ "$STATUS" = "ROLLBACK_COMPLETE" ] || [ "$STATUS" = "DELETE_FAILED" ] || [ "$STATUS" = "ROLLBACK_FAILED" ]; then
             echo "Deleting failed stack..."
             aws cloudformation delete-stack --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }}
             aws cloudformation wait stack-delete-complete --stack-name ${{ env.STACK_NAME }} --region ${{ env.AWS_REGION }}
-            echo "Stack deleted."
           fi
 
-      - name: Deploy CloudFormation stack to ECS Fargate
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Deploy CloudFormation stack
         run: |
           aws cloudformation deploy \
-            --template-file ../deploy/aws/cloudformation.yaml \
+            --template-file deploy/aws/cloudformation.yaml \
             --stack-name ${{ env.STACK_NAME }} \
             --capabilities CAPABILITY_NAMED_IAM \
             --no-fail-on-empty-changeset \
             --parameter-overrides \
-              ImageUri=${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }} \
+              BackendImageUri=${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:backend-${{ github.sha }} \
+              FrontendImageUri=${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:frontend-${{ github.sha }} \
               VpcId=${{ secrets.VPC_ID }} \
               SubnetIds=${{ secrets.SUBNET_IDS }} \
               SessionSecret=${{ secrets.SESSION_SECRET }} \
@@ -127,109 +146,72 @@ jobs:
               RpId=${{ secrets.RP_ID }} \
               RpOrigin=${{ secrets.RP_ORIGIN }} \
             --region ${{ env.AWS_REGION }} || {
-              echo "=== CloudFormation deploy failed. Stack events: ==="
+              echo "=== Stack events: ==="
               aws cloudformation describe-stack-events \
                 --stack-name ${{ env.STACK_NAME }} \
                 --query "StackEvents[?ResourceStatus=='CREATE_FAILED' || ResourceStatus=='UPDATE_FAILED'].[LogicalResourceId,ResourceStatusReason]" \
                 --output table --region ${{ env.AWS_REGION }} 2>/dev/null || true
-              echo "=== Container logs (if available): ==="
+              echo "=== Container logs: ==="
               aws logs get-log-events \
-                --log-group-name /ecs/vectra-backend \
-                --log-stream-name "$(aws logs describe-log-streams --log-group-name /ecs/vectra-backend --order-by LastEventTime --descending --limit 1 --query 'logStreams[0].logStreamName' --output text --region ${{ env.AWS_REGION }} 2>/dev/null)" \
+                --log-group-name /ecs/vectra \
+                --log-stream-name "$(aws logs describe-log-streams --log-group-name /ecs/vectra --order-by LastEventTime --descending --limit 1 --query 'logStreams[0].logStreamName' --output text --region ${{ env.AWS_REGION }} 2>/dev/null)" \
                 --limit 50 --query 'events[].message' --output text \
-                --region ${{ env.AWS_REGION }} 2>/dev/null || echo "(no logs yet)"
+                --region ${{ env.AWS_REGION }} 2>/dev/null || echo "(no logs)"
               exit 1
             }
 
-      - name: Wait for deployment to stabilize
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Wait for service to stabilize
         run: |
           aws ecs wait services-stable \
             --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
-            --services vectra-backend \
+            --services vectra \
             --region ${{ env.AWS_REGION }}
 
-      - name: Get Fargate task public IP
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        id: task-ip
+      - name: Update Cloudflare DNS
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
         run: |
           TASK_ARN=$(aws ecs list-tasks \
             --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
-            --service-name vectra-backend \
-            --desired-status RUNNING \
-            --query "taskArns[0]" --output text \
-            --region ${{ env.AWS_REGION }})
+            --service-name vectra --desired-status RUNNING \
+            --query "taskArns[0]" --output text --region ${{ env.AWS_REGION }})
 
           ENI_ID=$(aws ecs describe-tasks \
             --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
             --tasks "$TASK_ARN" \
             --query "tasks[0].attachments[0].details[?name=='networkInterfaceId'].value" \
-            --output text \
-            --region ${{ env.AWS_REGION }})
+            --output text --region ${{ env.AWS_REGION }})
 
           PUBLIC_IP=$(aws ec2 describe-network-interfaces \
             --network-interface-ids "$ENI_ID" \
             --query "NetworkInterfaces[0].Association.PublicIp" \
-            --output text \
-            --region ${{ env.AWS_REGION }})
+            --output text --region ${{ env.AWS_REGION }})
 
-          echo "ip=$PUBLIC_IP" >> $GITHUB_OUTPUT
-          echo "Task public IP: $PUBLIC_IP"
+          echo "Task IP: $PUBLIC_IP"
 
-      - name: Update Cloudflare DNS A record
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
-          CF_RECORD_NAME: ${{ secrets.CF_RECORD_NAME }}
-        run: |
-          PUBLIC_IP="${{ steps.task-ip.outputs.ip }}"
-          echo "Updating $CF_RECORD_NAME → $PUBLIC_IP"
-
-          # Find existing record
-          RECORD_ID=$(curl -s -X GET \
-            "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records?type=A&name=$CF_RECORD_NAME" \
-            -H "Authorization: Bearer $CF_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            | jq -r '.result[0].id // empty')
-
-          if [ -n "$RECORD_ID" ]; then
-            # Update existing
-            curl -s -X PUT \
-              "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records/$RECORD_ID" \
+          # Update blog.bal4zs.me → frontend (port 4321 via Cloudflare)
+          for RECORD_NAME in "blog.bal4zs.me" "bal4zs.me"; do
+            RECORD_ID=$(curl -s -X GET \
+              "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records?type=A&name=$RECORD_NAME" \
               -H "Authorization: Bearer $CF_API_TOKEN" \
               -H "Content-Type: application/json" \
-              --data "{\"type\":\"A\",\"name\":\"$CF_RECORD_NAME\",\"content\":\"$PUBLIC_IP\",\"ttl\":60,\"proxied\":true}" \
-              | jq '.success'
-          else
-            # Create new
-            curl -s -X POST \
-              "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
-              -H "Authorization: Bearer $CF_API_TOKEN" \
-              -H "Content-Type: application/json" \
-              --data "{\"type\":\"A\",\"name\":\"$CF_RECORD_NAME\",\"content\":\"$PUBLIC_IP\",\"ttl\":60,\"proxied\":true}" \
-              | jq '.success'
-          fi
+              | jq -r '.result[0].id // empty')
 
-  frontend:
-    name: Frontend (Astro)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npx astro build
+            if [ -n "$RECORD_ID" ]; then
+              curl -s -X PUT \
+                "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records/$RECORD_ID" \
+                -H "Authorization: Bearer $CF_API_TOKEN" \
+                -H "Content-Type: application/json" \
+                --data "{\"type\":\"A\",\"name\":\"$RECORD_NAME\",\"content\":\"$PUBLIC_IP\",\"ttl\":60,\"proxied\":true}" \
+                | jq '.success'
+            else
+              curl -s -X POST \
+                "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/dns_records" \
+                -H "Authorization: Bearer $CF_API_TOKEN" \
+                -H "Content-Type: application/json" \
+                --data "{\"type\":\"A\",\"name\":\"$RECORD_NAME\",\"content\":\"$PUBLIC_IP\",\"ttl\":60,\"proxied\":true}" \
+                | jq '.success'
+            fi
+            echo "Updated $RECORD_NAME → $PUBLIC_IP"
+          done

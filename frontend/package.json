@@ -13,14 +13,13 @@
   },
   "dependencies": {
     "@astrojs/check": "^0.9.8",
-    "@astrojs/node": "^10.0.2",
+    "@astrojs/node": "^10.0.3",
     "@astrojs/rss": "^4.0.17",
-    "@astrojs/vercel": "^10.0.2",
     "@milkdown/crepe": "^7.19.0",
     "@milkdown/kit": "^7.19.0",
     "@simplewebauthn/browser": "^13.3.0",
     "@tailwindcss/vite": "^4.2.2",
-    "astro": "^6.0.6",
+    "astro": "^6.0.8",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3"
   }

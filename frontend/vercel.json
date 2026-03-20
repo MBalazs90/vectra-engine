@@ -1,0 +1,8 @@
+{
+  "regions": ["dub1"],
+  "functions": {
+    "**/*": {
+      "maxDuration": 30
+    }
+  }
+}

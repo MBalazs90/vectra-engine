@@ -12,6 +12,7 @@ backend/uploads/
 node_modules/
 frontend/dist/
 frontend/.astro/
+frontend/.vercel/
 backend/.astro/
 .vite/
 

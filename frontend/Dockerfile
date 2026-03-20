@@ -18,7 +18,7 @@ WORKDIR /app
 COPY --from=builder /build/dist ./dist
 COPY --from=builder /build/node_modules ./node_modules
 COPY --from=builder /build/package.json ./
-EXPOSE 4321
+EXPOSE 80
 ENV HOST=0.0.0.0
-ENV PORT=4321
+ENV PORT=80
 CMD ["node", "dist/server/entry.mjs"]

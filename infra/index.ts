@@ -24,13 +24,27 @@ const openaiApiKey = config.getSecret("openaiApiKey") || pulumi.output("");
 const backendTag = config.get("backendTag") || "latest";
 const frontendTag = config.get("frontendTag") || "latest";
 
-// ── Security Group ──
+// ── Cloudflare IP ranges (https://www.cloudflare.com/ips/) ──
+const cloudflareIpv4 = [
+  "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+  "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+  "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+  "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+];
+
+// ── Security Group (Cloudflare only) ──
 const sg = new aws.ec2.SecurityGroup("vectra-sg", {
   vpcId,
-  description: "Vectra - allow 3000 + 4321",
+  description: "Vectra - allow traffic from Cloudflare only",
   ingress: [
-    { protocol: "tcp", fromPort: 3000, toPort: 3000, cidrBlocks: ["0.0.0.0/0"] },
-    { protocol: "tcp", fromPort: 4321, toPort: 4321, cidrBlocks: ["0.0.0.0/0"] },
+    // Frontend (port 80) — Cloudflare only
+    ...cloudflareIpv4.map(cidr => ({
+      protocol: "tcp", fromPort: 80, toPort: 80, cidrBlocks: [cidr],
+    })),
+    // Backend (port 3000) — Cloudflare only
+    ...cloudflareIpv4.map(cidr => ({
+      protocol: "tcp", fromPort: 3000, toPort: 3000, cidrBlocks: [cidr],
+    })),
   ],
   egress: [
     { protocol: "-1", fromPort: 0, toPort: 0, cidrBlocks: ["0.0.0.0/0"] },
@@ -125,17 +139,17 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
         image: `${ecrRegistry}/${ecrRepository}:frontend-${frontendTag}`,
         essential: true,
         dependsOn: [{ containerName: "backend", condition: "HEALTHY" }],
-        portMappings: [{ containerPort: 4321, protocol: "tcp" }],
+        portMappings: [{ containerPort: 80, protocol: "tcp" }],
         environment: [
           { name: "HOST", value: "0.0.0.0" },
-          { name: "PORT", value: "4321" },
+          { name: "PORT", value: "80" },
           { name: "PUBLIC_BACKEND_URL", value: "http://localhost:3000" },
           { name: "GRAPHQL_SECRET", value: gqlSecret },
           { name: "ADMIN_SECRET", value: admSecret },
           { name: "SITE_URL", value: siteUrl },
         ],
         healthCheck: {
-          command: ["CMD-SHELL", "node -e \"fetch('http://localhost:4321/health').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))\""],
+          command: ["CMD-SHELL", "node -e \"fetch('http://localhost:80/health').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))\""],
           interval: 30,
           timeout: 5,
           retries: 3,

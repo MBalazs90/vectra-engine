@@ -1,0 +1,19 @@
+{
+  "name": "infra",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@pulumi/aws": "^7.23.0",
+    "@pulumi/awsx": "^3.3.0",
+    "@pulumi/pulumi": "^3.227.0",
+    "typescript": "^5.9.3"
+  }
+}

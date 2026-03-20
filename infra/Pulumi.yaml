@@ -1,0 +1,6 @@
+name: vectra-infra
+runtime:
+  name: nodejs
+  options:
+    typescript: true
+description: Vectra Blog Engine - ECS Fargate Infrastructure

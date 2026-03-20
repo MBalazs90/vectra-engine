@@ -1,0 +1,14 @@
+config:
+  aws:region: eu-west-1
+  vectra-infra:vpcId: vpc-098237d4c5b9df6fd
+  vectra-infra:subnetIds:
+    - subnet-0aec04cdbc66a5a6e
+  vectra-infra:clusterArn: arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01
+  vectra-infra:ecrRegistry: 983686533151.dkr.ecr.eu-west-1.amazonaws.com
+  vectra-infra:ecrRepository: bm-infra/vectra
+  vectra-infra:rpId: bal4zs.me
+  vectra-infra:rpOrigin: https://blog.bal4zs.me
+  vectra-infra:siteUrl: https://blog.bal4zs.me
+  vectra-infra:adminUsername: admin
+  vectra-infra:cpu: "512"
+  vectra-infra:memory: "1024"

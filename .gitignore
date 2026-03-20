@@ -22,6 +22,10 @@ backend/.astro/
 # Claude
 .claude/
 
+# Pulumi
+infra/node_modules/
+infra/bin/
+
 # OS
 .DS_Store
 Thumbs.db

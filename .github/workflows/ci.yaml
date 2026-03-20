@@ -132,6 +132,12 @@ jobs:
                 --stack-name ${{ env.STACK_NAME }} \
                 --query "StackEvents[?ResourceStatus=='CREATE_FAILED' || ResourceStatus=='UPDATE_FAILED'].[LogicalResourceId,ResourceStatusReason]" \
                 --output table --region ${{ env.AWS_REGION }} 2>/dev/null || true
+              echo "=== Container logs (if available): ==="
+              aws logs get-log-events \
+                --log-group-name /ecs/vectra-backend \
+                --log-stream-name "$(aws logs describe-log-streams --log-group-name /ecs/vectra-backend --order-by LastEventTime --descending --limit 1 --query 'logStreams[0].logStreamName' --output text --region ${{ env.AWS_REGION }} 2>/dev/null)" \
+                --limit 50 --query 'events[].message' --output text \
+                --region ${{ env.AWS_REGION }} 2>/dev/null || echo "(no logs yet)"
               exit 1
             }
 

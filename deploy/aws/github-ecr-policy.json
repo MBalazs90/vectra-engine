@@ -89,6 +89,18 @@
         "ec2:CreateTags"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "Logs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:DescribeLogGroups",
+        "logs:PutRetentionPolicy",
+        "logs:TagResource"
+      ],
+      "Resource": "arn:aws:logs:eu-west-1:983686533151:log-group:/ecs/vectra-*"
     }
   ]
 }

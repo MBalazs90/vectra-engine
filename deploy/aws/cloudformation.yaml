@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Vectra Blog Engine - ECS Fargate Backend (no ALB, public IP + Cloudflare)
+Description: Vectra Blog Engine - ECS Fargate Backend
 
 Parameters:
   ClusterArn:
@@ -105,6 +105,13 @@ Resources:
               Service: ecs-tasks.amazonaws.com
             Action: sts:AssumeRole
 
+  # ── Log Group ──
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/vectra-backend
+      RetentionInDays: 7
+
   # ── Task Definition ──
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -132,7 +139,7 @@ Resources:
             - Name: SERVER__PORT
               Value: !Sub "${ContainerPort}"
             - Name: DATABASE__URL
-              Value: "file:/app/data/blog.db"
+              Value: "file:blog.db"
             - Name: AUTH__RP_ID
               Value: !Ref RpId
             - Name: AUTH__RP_ORIGIN
@@ -149,6 +156,8 @@ Resources:
               Value: !Ref AdminSecret
             - Name: OPENAI__API_KEY
               Value: !Ref OpenAiApiKey
+            - Name: RUST_LOG
+              Value: "backend=info,tower_http=info"
           HealthCheck:
             Command:
               - CMD-SHELL
@@ -157,6 +166,12 @@ Resources:
             Timeout: 5
             Retries: 3
             StartPeriod: 10
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref "AWS::Region"
+              awslogs-stream-prefix: backend
 
   # ── ECS Service ──
   Service:
@@ -185,3 +200,7 @@ Outputs:
   SecurityGroupId:
     Description: Task security group ID
     Value: !Ref TaskSecurityGroup
+
+  LogGroupName:
+    Description: CloudWatch log group
+    Value: !Ref LogGroup

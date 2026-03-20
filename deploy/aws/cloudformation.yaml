@@ -224,8 +224,11 @@ Resources:
           SecurityGroups:
             - !Ref TaskSecurityGroup
       DeploymentConfiguration:
-        MinimumHealthyPercent: 0
-        MaximumPercent: 100
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+      DeploymentCircuitBreaker:
+        Enable: true
+        Rollback: true
 
 Outputs:
   ServiceName:

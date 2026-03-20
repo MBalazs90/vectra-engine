@@ -1,8 +1,8 @@
 // Server-side (SSR): talk directly to the backend with API key
 // Client-side (browser): use relative URL (proxied in dev, same origin in prod)
 const SSR_BACKEND_URL =
-  import.meta.env.PUBLIC_BACKEND_URL || "http://localhost:3000";
-const GRAPHQL_SECRET = import.meta.env.GRAPHQL_SECRET || "";
+  process.env.PUBLIC_BACKEND_URL || "http://localhost:3000";
+const GRAPHQL_SECRET = process.env.GRAPHQL_SECRET || "";
 
 const isServer = typeof window === "undefined";
 const GRAPHQL_URL = isServer

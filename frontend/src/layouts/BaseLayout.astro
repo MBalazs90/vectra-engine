@@ -14,7 +14,7 @@ const siteUrl = (Astro.site ?? "http://localhost:4321").toString().replace(/\/$/
 const canonical = canonicalURL ?? `${siteUrl}${Astro.url.pathname}`;
 
 const user = await getSessionUser(Astro.request.headers.get("cookie"));
-const adminSecret = import.meta.env.ADMIN_SECRET || "";
+const adminSecret = process.env.ADMIN_SECRET || "";
 const gatePrefix = adminSecret ? `/gate-${adminSecret}` : "";
 const adminHref = `${gatePrefix}/admin`;
 const loginHref = `${gatePrefix}/auth/login`;

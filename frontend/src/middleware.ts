@@ -2,7 +2,7 @@ import { defineMiddleware } from "astro:middleware";
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
-  const secret = import.meta.env.ADMIN_SECRET || "";
+  const secret = process.env.ADMIN_SECRET || "";
 
   // ── Secret admin gate ──
   if (secret) {

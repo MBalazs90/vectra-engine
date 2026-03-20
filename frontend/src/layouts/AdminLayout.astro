@@ -11,7 +11,7 @@ interface Props {
 const { title = "Dashboard", description, user } = Astro.props;
 const currentPath = Astro.url.pathname;
 
-const adminSecret = import.meta.env.ADMIN_SECRET || "";
+const adminSecret = process.env.ADMIN_SECRET || "";
 const g = adminSecret ? `/gate-${adminSecret}` : ""; // gate prefix for links
 
 function isActive(href: string) {

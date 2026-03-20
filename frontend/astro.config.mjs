@@ -2,13 +2,11 @@
 import { defineConfig } from 'astro/config';
 
 import tailwindcss from '@tailwindcss/vite';
-import node from '@astrojs/node';
-
-const graphqlSecret = process.env.GRAPHQL_SECRET || '';
+import vercel from '@astrojs/vercel';
 
 // https://astro.build/config
 export default defineConfig({
-  site: 'http://localhost:4321',
+  site: process.env.SITE_URL || 'http://localhost:4321',
   output: 'server',
   devToolbar: { enabled: false },
   vite: {
@@ -19,9 +17,10 @@ export default defineConfig({
           target: 'http://localhost:3000',
           changeOrigin: true,
           configure: (proxy) => {
-            if (graphqlSecret) {
+            const secret = process.env.GRAPHQL_SECRET || '';
+            if (secret) {
               proxy.on('proxyReq', (proxyReq) => {
-                proxyReq.setHeader('x-api-key', graphqlSecret);
+                proxyReq.setHeader('x-api-key', secret);
               });
             }
           },
@@ -32,7 +31,5 @@ export default defineConfig({
       },
     },
   },
-  adapter: node({
-    mode: 'standalone'
-  })
+  adapter: vercel(),
 });

@@ -1,0 +1,90 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PostCard from "../../components/PostCard.astro";
+import { client } from "../../lib/graphql-client";
+import { POSTS_QUERY } from "../../lib/queries";
+
+const url = new URL(Astro.request.url);
+const page = parseInt(url.searchParams.get("page") || "1");
+const limit = 10;
+const offset = (page - 1) * limit;
+
+let posts: any[] = [];
+let totalCount = 0;
+let hasNextPage = false;
+
+try {
+  const data: any = await client.request(POSTS_QUERY, {
+    status: "PUBLISHED",
+    limit,
+    offset,
+  });
+  posts = data.posts.nodes;
+  totalCount = data.posts.totalCount;
+  hasNextPage = data.posts.hasNextPage;
+} catch (e) {
+  console.error("Failed to fetch posts:", e);
+}
+
+const totalPages = Math.ceil(totalCount / limit);
+---
+
+<BaseLayout title="Posts">
+  <div class="app-layout py-8">
+    <!-- Breadcrumb -->
+    <nav class="mb-6 text-sm opacity-70">
+      <a href="/" class="hover:text-[var(--color-accent)]">Home</a>
+      <span class="mx-1">&gt;</span>
+      <span>Posts</span>
+    </nav>
+
+    <h1 class="text-2xl sm:text-3xl font-bold mb-6">Posts</h1>
+
+    {posts.length === 0 ? (
+      <p class="py-8 opacity-60">No published posts yet.</p>
+    ) : (
+      <ul>
+        {posts.map((post) => (
+          <PostCard
+            title={post.title}
+            slug={post.slug}
+            excerpt={post.excerpt}
+            publishedAt={post.publishedAt}
+            category={post.category}
+            tags={post.tags}
+            variant="h2"
+          />
+        ))}
+      </ul>
+    )}
+
+    {/* Pagination */}
+    {totalPages > 1 && (
+      <nav class="flex items-center justify-center gap-4 mt-8 text-sm">
+        {page > 1 ? (
+          <a href={`/posts?page=${page - 1}`} class="link-btn">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            Prev
+          </a>
+        ) : (
+          <span class="opacity-30 flex items-center gap-1">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            Prev
+          </span>
+        )}
+        <span class="opacity-60">{page} / {totalPages}</span>
+        {hasNextPage ? (
+          <a href={`/posts?page=${page + 1}`} class="link-btn">
+            Next
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </a>
+        ) : (
+          <span class="opacity-30 flex items-center gap-1">
+            Next
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </span>
+        )}
+      </nav>
+    )}
+  </div>
+</BaseLayout>

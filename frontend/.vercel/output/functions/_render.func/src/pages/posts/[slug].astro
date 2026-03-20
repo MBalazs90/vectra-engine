@@ -1,0 +1,35 @@
+---
+import PostLayout from "../../layouts/PostLayout.astro";
+import { client } from "../../lib/graphql-client";
+import { POST_BY_SLUG_QUERY } from "../../lib/queries";
+
+const { slug } = Astro.params;
+
+let post: any = null;
+try {
+  const data: any = await client.request(POST_BY_SLUG_QUERY, { slug });
+  post = data.post;
+} catch (e) {
+  console.error("Failed to fetch post:", e);
+}
+
+if (!post) {
+  return Astro.redirect("/404");
+}
+---
+
+<PostLayout
+  title={post.title}
+  slug={post.slug}
+  author={post.author?.displayName}
+  publishedAt={post.publishedAt}
+  modifiedAt={post.updatedAt}
+  category={post.category}
+  tags={post.tags}
+  seoTitle={post.seoTitle}
+  metaDescription={post.metaDescription}
+  jsonLd={post.jsonLd}
+  ogImageAlt={post.ogImageAlt}
+>
+  <Fragment set:html={post.contentHtml} />
+</PostLayout>

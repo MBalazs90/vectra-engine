@@ -86,10 +86,45 @@ const efsAccessPoint = new aws.efs.AccessPoint("vectra-efs-ap", {
   },
 });
 
-// ── Elastic IP (static IP — survives deploys) ──
+// ── Elastic IP + NLB (static IP, zero-downtime deploys) ──
 const eip = new aws.ec2.Eip("vectra-eip", {
   domain: "vpc",
   tags: { Name: "vectra" },
+});
+
+const nlb = new aws.lb.LoadBalancer("vectra-nlb", {
+  loadBalancerType: "network",
+  subnetMappings: subnetIds.map(subnetId => ({
+    subnetId,
+    allocationId: eip.allocationId,
+  })),
+  tags: { Name: "vectra" },
+});
+
+const targetGroup = new aws.lb.TargetGroup("vectra-tg", {
+  port: 80,
+  protocol: "TCP",
+  targetType: "ip",
+  vpcId,
+  healthCheck: {
+    protocol: "HTTP",
+    path: "/health",
+    port: "80",
+    healthyThreshold: 2,
+    unhealthyThreshold: 2,
+    interval: 10,
+  },
+  deregistrationDelay: 30,
+});
+
+new aws.lb.Listener("vectra-listener", {
+  loadBalancerArn: nlb.arn,
+  port: 80,
+  protocol: "TCP",
+  defaultActions: [{
+    type: "forward",
+    targetGroupArn: targetGroup.arn,
+  }],
 });
 
 // ── IAM Roles ──
@@ -118,148 +153,6 @@ const taskRole = new aws.iam.Role("vectra-task-role", {
       Action: "sts:AssumeRole",
     }],
   }),
-});
-
-// ── Lambda: attach EIP to new Fargate tasks ──
-const eipLambdaRole = new aws.iam.Role("vectra-eip-lambda-role", {
-  assumeRolePolicy: JSON.stringify({
-    Version: "2012-10-17",
-    Statement: [{
-      Effect: "Allow",
-      Principal: { Service: "lambda.amazonaws.com" },
-      Action: "sts:AssumeRole",
-    }],
-  }),
-});
-
-new aws.iam.RolePolicyAttachment("vectra-eip-lambda-basic", {
-  role: eipLambdaRole.name,
-  policyArn: "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
-});
-
-new aws.iam.RolePolicy("vectra-eip-lambda-policy", {
-  role: eipLambdaRole.id,
-  policy: pulumi.interpolate`{
-    "Version": "2012-10-17",
-    "Statement": [
-      {
-        "Effect": "Allow",
-        "Action": [
-          "ecs:DescribeTasks",
-          "ec2:DescribeNetworkInterfaces",
-          "ec2:AssociateAddress",
-          "ec2:DisassociateAddress",
-          "ec2:DescribeAddresses"
-        ],
-        "Resource": "*"
-      }
-    ]
-  }`,
-});
-
-const eipLambda = new aws.lambda.Function("vectra-eip-attacher", {
-  runtime: "nodejs20.x",
-  handler: "index.handler",
-  role: eipLambdaRole.arn,
-  timeout: 60,
-  environment: {
-    variables: {
-      ALLOCATION_ID: eip.allocationId,
-      SERVICE_NAME: "vectra",
-    },
-  },
-  code: new pulumi.asset.AssetArchive({
-    "index.mjs": new pulumi.asset.StringAsset(`
-import { ECSClient, DescribeTasksCommand } from "@aws-sdk/client-ecs";
-import { EC2Client, DescribeNetworkInterfacesCommand, AssociateAddressCommand, DescribeAddressesCommand, DisassociateAddressCommand } from "@aws-sdk/client-ec2";
-
-const ecs = new ECSClient();
-const ec2 = new EC2Client();
-
-export async function handler(event) {
-  console.log("Event:", JSON.stringify(event));
-
-  const detail = event.detail;
-  if (!detail) return;
-
-  // Only act on RUNNING tasks for our service
-  const group = detail.group || "";
-  if (!group.includes(process.env.SERVICE_NAME)) return;
-  if (detail.lastStatus !== "RUNNING") return;
-
-  const clusterArn = detail.clusterArn;
-  const taskArn = detail.taskArn;
-
-  // Wait a moment for ENI to be fully attached
-  await new Promise(r => setTimeout(r, 5000));
-
-  // Get task details to find the ENI
-  const taskResp = await ecs.send(new DescribeTasksCommand({
-    cluster: clusterArn,
-    tasks: [taskArn],
-  }));
-
-  const task = taskResp.tasks?.[0];
-  if (!task) { console.log("Task not found"); return; }
-
-  const eniDetail = task.attachments
-    ?.flatMap(a => a.details || [])
-    ?.find(d => d.name === "networkInterfaceId");
-
-  if (!eniDetail?.value) { console.log("No ENI found"); return; }
-  const eniId = eniDetail.value;
-  console.log("Task ENI:", eniId);
-
-  // Disassociate EIP from old ENI if currently associated
-  const addrResp = await ec2.send(new DescribeAddressesCommand({
-    AllocationIds: [process.env.ALLOCATION_ID],
-  }));
-  const addr = addrResp.Addresses?.[0];
-  if (addr?.AssociationId) {
-    console.log("Disassociating from old ENI:", addr.NetworkInterfaceId);
-    await ec2.send(new DisassociateAddressCommand({
-      AssociationId: addr.AssociationId,
-    }));
-    await new Promise(r => setTimeout(r, 2000));
-  }
-
-  // Associate EIP with new task's ENI
-  console.log("Associating EIP with ENI:", eniId);
-  await ec2.send(new AssociateAddressCommand({
-    AllocationId: process.env.ALLOCATION_ID,
-    NetworkInterfaceId: eniId,
-    AllowReassociation: true,
-  }));
-
-  console.log("EIP associated successfully");
-}
-`),
-  }),
-});
-
-// EventBridge rule: trigger Lambda when ECS task reaches RUNNING state
-const ecsTaskRule = new aws.cloudwatch.EventRule("vectra-task-running", {
-  eventPattern: JSON.stringify({
-    source: ["aws.ecs"],
-    "detail-type": ["ECS Task State Change"],
-    detail: {
-      clusterArn: [clusterArn],
-      lastStatus: ["RUNNING"],
-      group: [`service:vectra`],
-    },
-  }),
-});
-
-new aws.cloudwatch.EventTarget("vectra-eip-target", {
-  rule: ecsTaskRule.name,
-  arn: eipLambda.arn,
-});
-
-new aws.lambda.Permission("vectra-eip-eventbridge", {
-  action: "lambda:InvokeFunction",
-  function: eipLambda.name,
-  principal: "events.amazonaws.com",
-  sourceArn: ecsTaskRule.arn,
 });
 
 // ── Log Group ──
@@ -379,6 +272,11 @@ const service = new aws.ecs.Service("vectra-service", {
     subnets: subnetIds,
     securityGroups: [sg.id],
   },
+  loadBalancers: [{
+    targetGroupArn: targetGroup.arn,
+    containerName: "frontend",
+    containerPort: 80,
+  }],
   deploymentMinimumHealthyPercent: 100,
   deploymentMaximumPercent: 200,
   deploymentCircuitBreaker: {
@@ -394,3 +292,4 @@ export const securityGroupId = sg.id;
 export const logGroupName = logGroup.name;
 export const taskDefinitionArn = taskDefinition.arn;
 export const elasticIp = eip.publicIp;
+export const nlbDns = nlb.dnsName;

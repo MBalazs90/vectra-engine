@@ -198,4 +198,4 @@ jobs:
             --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
             --services vectra \
             --region ${{ env.AWS_REGION }}
-          echo "Service stable. EIP is automatically attached by Lambda."
+          echo "Service stable. NLB routes traffic via static EIP."

@@ -44,6 +44,178 @@ body {
   color: var(--color-foreground);
 }
 
+/* ── Header (hallm.blog-style) ── */
+.site-header {
+  padding-top: 0.5rem;
+}
+
+.nav-container {
+  position: relative;
+}
+
+.top-nav-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.5rem;
+}
+
+.logo {
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.logo:hover {
+  color: var(--color-accent);
+}
+
+#nav-menu {
+  position: relative;
+}
+
+.hamburger-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  min-width: 48px;
+  min-height: 48px;
+}
+
+.menu-icon .close {
+  opacity: 0;
+}
+
+.hamburger-menu[aria-expanded="true"] .line {
+  opacity: 0;
+}
+
+.hamburger-menu[aria-expanded="true"] .close {
+  opacity: 1;
+}
+
+.menu-items {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 40;
+  min-width: 12.5rem;
+  display: none;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0.4rem;
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+}
+
+.menu-items.is-open {
+  display: flex;
+}
+
+.menu-items li {
+  display: flex;
+}
+
+.menu-items a,
+.menu-items .theme-btn {
+  width: 100%;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-decoration: none;
+  border-radius: 0.375rem;
+  padding: 0.5rem 0.625rem;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.menu-items a:hover,
+.menu-items .theme-btn:hover {
+  color: var(--color-accent);
+  background: color-mix(in oklab, var(--color-muted) 50%, transparent);
+}
+
+.theme-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.theme-icon,
+.search-icon,
+.archives-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.search-icon {
+  fill: currentColor;
+}
+
+.archives-icon {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.archives-text {
+  margin-left: 0.5rem;
+}
+
+.admin-user {
+  opacity: 0.7;
+}
+
+@media (min-width: 640px) {
+  .site-header {
+    padding-top: 0.75rem;
+  }
+
+  .hamburger-menu {
+    display: none;
+  }
+
+  .menu-items {
+    position: static;
+    display: flex;
+    flex-direction: row;
+    gap: 0.35rem;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  .menu-items a,
+  .menu-items .theme-btn {
+    width: auto;
+    min-height: 2rem;
+    justify-content: center;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .archives-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    border: 0;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
 /* ── Mobile-first tap targets ──
    Google requires min 48x48px touch targets.
    Apply to all interactive elements via min-height/min-width. */

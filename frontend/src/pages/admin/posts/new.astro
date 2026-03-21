@@ -112,6 +112,22 @@ try {
           <span class="opacity-60">Close any block with <code style="background: var(--color-muted); padding: 0.1em 0.3em; border-radius: 3px;">:::</code></span>
         </div>
       </div>
+
+      <div class="card">
+        <h3 class="text-sm font-semibold mb-3">SEO Checklist</h3>
+        <div style="display:grid; gap:0.5rem; font-size:0.8125rem;">
+          <label><input type="checkbox" id="seo-intent" /> Intent fully covered</label>
+          <label><input type="checkbox" id="seo-originality" /> Original insight included</label>
+          <label><input type="checkbox" id="seo-experience" /> First-hand experience or direct analysis</label>
+          <label><input type="checkbox" id="seo-sources" /> Evidence or sources added</label>
+          <label><input type="checkbox" id="seo-title" /> Title and description are clear</label>
+          <label><input type="checkbox" id="seo-links" /> Internal links added</label>
+          <div>
+            <label for="seo-notes" class="label" style="margin-top:0.5rem;">Notes</label>
+            <textarea id="seo-notes" rows="4" class="textarea" placeholder="Gaps to fix before publishing"></textarea>
+          </div>
+        </div>
+      </div>
     </div>
   </form>
 
@@ -324,6 +340,18 @@ try {
       return selectedTags.map(t => t.id).filter(id => !id.startsWith("new:"));
     }
 
+    function getSeoChecklist() {
+      return {
+        intentCovered: (document.getElementById("seo-intent") as HTMLInputElement).checked,
+        originalInsight: (document.getElementById("seo-originality") as HTMLInputElement).checked,
+        firsthandExperience: (document.getElementById("seo-experience") as HTMLInputElement).checked,
+        evidenceAndSources: (document.getElementById("seo-sources") as HTMLInputElement).checked,
+        clearTitleAndDescription: (document.getElementById("seo-title") as HTMLInputElement).checked,
+        internalLinksAdded: (document.getElementById("seo-links") as HTMLInputElement).checked,
+        notes: ((document.getElementById("seo-notes") as HTMLTextAreaElement).value || "").trim() || null,
+      };
+    }
+
     function showSuggestions(query: string) {
       const box = document.getElementById("tag-suggestions")!;
       if (!query) { box.style.display = "none"; return; }
@@ -402,6 +430,7 @@ try {
       const contentMarkdown = crepe.getMarkdown();
       const categoryId = (document.getElementById("category") as HTMLSelectElement).value || null;
       const tagIds = getSelectedTagIds();
+      const seoChecklist = getSeoChecklist();
       const status = document.getElementById("form-status")!;
 
       if (!title || !slug) {
@@ -425,7 +454,7 @@ try {
           credentials: "include",
           body: JSON.stringify({
             query: `mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { id slug } }`,
-            variables: { input: { title, slug, contentMarkdown, excerpt, categoryId, tagIds: tagIds.length ? tagIds : null } },
+            variables: { input: { title, slug, contentMarkdown, excerpt, categoryId, tagIds: tagIds.length ? tagIds : null, seoChecklist } },
           }),
         });
         const json = await res.json();

@@ -65,6 +65,25 @@ if (!user) return Astro.redirect(loginUrl());
     </table>
   </div>
 
+  <div class="card" style="padding: 0; margin-top: 1.5rem;">
+    <div style="padding: 1rem 1.5rem; border-bottom: 1px solid var(--color-border);">
+      <h3 style="font-size: 0.875rem; font-weight: 600;">Field Web Vitals</h3>
+    </div>
+    <table class="data-table" id="web-vitals-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th style="text-align: right;">Samples</th>
+          <th style="text-align: right;">Average</th>
+          <th style="text-align: right;">Good Rate</th>
+        </tr>
+      </thead>
+      <tbody id="web-vitals-body">
+        <tr><td colspan="4" style="text-align: center; color: var(--color-muted-foreground); padding: 2rem;">Loading...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
   <script is:inline>
     let currentDays = 7;
 
@@ -97,10 +116,14 @@ if (!user) return Astro.redirect(loginUrl());
 
         // Top pages
         drawPages(data.topPages);
+
+        // Web vitals
+        drawWebVitals(data.webVitals || []);
       } catch (err) {
         document.getElementById("stat-views").textContent = "—";
         document.getElementById("stat-uniques").textContent = "—";
         document.getElementById("stat-readtime").textContent = "—";
+        document.getElementById("web-vitals-body").innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--color-muted-foreground);padding:2rem;">Unable to load metrics.</td></tr>';
       }
     }
 
@@ -234,6 +257,29 @@ if (!user) return Astro.redirect(loginUrl());
           '<td style="font-size:0.8125rem;">' + display + '</td>' +
           '<td style="text-align:right;">' + p.views + '</td>' +
           '<td style="text-align:right;">' + (p.avgReadTime > 0 ? rt : "—") + '</td>' +
+        '</tr>';
+      }).join("");
+    }
+
+    function formatVital(metric, value) {
+      if (metric === "CLS") return value.toFixed(3);
+      return Math.round(value) + " ms";
+    }
+
+    function drawWebVitals(vitals) {
+      var body = document.getElementById("web-vitals-body");
+      if (!vitals.length) {
+        body.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--color-muted-foreground);padding:2rem;">No Web Vitals samples yet.</td></tr>';
+        return;
+      }
+
+      body.innerHTML = vitals.map(function(v) {
+        var goodRate = v.sample_count > 0 ? Math.round((v.good_count / v.sample_count) * 100) : 0;
+        return '<tr>' +
+          '<td style="font-size:0.8125rem;font-weight:500;">' + v.metric_name + '</td>' +
+          '<td style="text-align:right;">' + v.sample_count + '</td>' +
+          '<td style="text-align:right;">' + formatVital(v.metric_name, v.avg_value) + '</td>' +
+          '<td style="text-align:right;">' + goodRate + '%</td>' +
         '</tr>';
       }).join("");
     }

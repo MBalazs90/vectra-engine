@@ -19,6 +19,10 @@ fn render_html(md: &str) -> String {
 }
 
 fn row_to_post(row: &Row) -> Post {
+    let seo_checklist = row
+        .get_string("seo_checklist_json")
+        .and_then(|json| serde_json::from_str::<SeoChecklist>(&json).ok());
+
     Post {
         id: row.get_string("id").unwrap_or_default(),
         title: row.get_string("title").unwrap_or_default(),
@@ -37,6 +41,14 @@ fn row_to_post(row: &Row) -> Post {
         meta_description: row.get_string("meta_description"),
         json_ld: row.get_string("json_ld"),
         og_image_alt: row.get_string("og_image_alt"),
+        seo_checklist,
+    }
+}
+
+fn serialize_seo_checklist(checklist: Option<SeoChecklistInput>) -> anyhow::Result<DbValue> {
+    match checklist {
+        Some(checklist) => Ok(DbValue::Text(serde_json::to_string(&checklist)?)),
+        None => Ok(DbValue::Null),
     }
 }
 
@@ -216,10 +228,11 @@ pub async fn create_post(
     let id = uuid::Uuid::new_v4().to_string();
     let html = render_html(&input.content_markdown);
     let excerpt = input.excerpt.unwrap_or_default();
+    let seo_checklist = serialize_seo_checklist(input.seo_checklist)?;
 
     db.execute(
-        "INSERT INTO posts (id, title, slug, content_markdown, content_html, excerpt, author_id, category_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO posts (id, title, slug, content_markdown, content_html, excerpt, author_id, category_id, seo_checklist_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         vec![
             DbValue::Text(id.clone()),
             DbValue::Text(input.title),
@@ -229,6 +242,7 @@ pub async fn create_post(
             DbValue::Text(excerpt),
             DbValue::Text(author_id.to_string()),
             input.category_id.map_or(DbValue::Null, DbValue::Text),
+            seo_checklist,
         ],
     )
     .await?;
@@ -260,10 +274,18 @@ pub async fn update_post(db: &DynDb, id: &str, input: UpdatePostInput) -> anyhow
     let content_md = input.content_markdown.unwrap_or(existing.content_markdown);
     let html = render_html(&content_md);
     let excerpt = input.excerpt.unwrap_or(existing.excerpt);
+    let seo_checklist = match input.seo_checklist {
+        Some(checklist) => Some(serde_json::to_string(&checklist)?),
+        None => existing
+            .seo_checklist
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?,
+    };
 
     db.execute(
         "UPDATE posts SET title = ?1, slug = ?2, content_markdown = ?3, content_html = ?4,
-         excerpt = ?5, category_id = ?6, updated_at = datetime('now') WHERE id = ?7",
+         excerpt = ?5, category_id = ?6, seo_checklist_json = ?7, updated_at = datetime('now') WHERE id = ?8",
         vec![
             DbValue::Text(title),
             DbValue::Text(slug),
@@ -276,6 +298,7 @@ pub async fn update_post(db: &DynDb, id: &str, input: UpdatePostInput) -> anyhow
                     .map_or(DbValue::Null, |c| DbValue::Text(c.id)),
                 DbValue::Text,
             ),
+            seo_checklist.map_or(DbValue::Null, DbValue::Text),
             DbValue::Text(id.to_string()),
         ],
     )

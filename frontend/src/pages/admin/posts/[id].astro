@@ -16,6 +16,15 @@ const POST_BY_ID_QUERY = `
       id title slug contentMarkdown excerpt status
       category { id name slug }
       tags { id name slug }
+      seoChecklist {
+        intentCovered
+        originalInsight
+        firsthandExperience
+        evidenceAndSources
+        clearTitleAndDescription
+        internalLinksAdded
+        notes
+      }
       publishedAt createdAt
     }
   }
@@ -115,6 +124,22 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
           <button type="button" id="delete-btn" class="btn-secondary" style="width: 100%; color: var(--color-destructive); border-color: var(--color-destructive);">
             Delete Post
           </button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 class="text-sm font-semibold mb-3">SEO Checklist</h3>
+        <div style="display:grid; gap:0.5rem; font-size:0.8125rem;">
+          <label><input type="checkbox" id="seo-intent" checked={post.seoChecklist?.intentCovered} /> Intent fully covered</label>
+          <label><input type="checkbox" id="seo-originality" checked={post.seoChecklist?.originalInsight} /> Original insight included</label>
+          <label><input type="checkbox" id="seo-experience" checked={post.seoChecklist?.firsthandExperience} /> First-hand experience or direct analysis</label>
+          <label><input type="checkbox" id="seo-sources" checked={post.seoChecklist?.evidenceAndSources} /> Evidence or sources added</label>
+          <label><input type="checkbox" id="seo-title" checked={post.seoChecklist?.clearTitleAndDescription} /> Title and description are clear</label>
+          <label><input type="checkbox" id="seo-links" checked={post.seoChecklist?.internalLinksAdded} /> Internal links added</label>
+          <div>
+            <label for="seo-notes" class="label" style="margin-top:0.5rem;">Notes</label>
+            <textarea id="seo-notes" rows="4" class="textarea">{post.seoChecklist?.notes || ""}</textarea>
+          </div>
         </div>
       </div>
     </div>
@@ -246,6 +271,18 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
       return selectedTags.map(t => t.id).filter(id => !id.startsWith("new:"));
     }
 
+    function getSeoChecklist() {
+      return {
+        intentCovered: (document.getElementById("seo-intent") as HTMLInputElement).checked,
+        originalInsight: (document.getElementById("seo-originality") as HTMLInputElement).checked,
+        firsthandExperience: (document.getElementById("seo-experience") as HTMLInputElement).checked,
+        evidenceAndSources: (document.getElementById("seo-sources") as HTMLInputElement).checked,
+        clearTitleAndDescription: (document.getElementById("seo-title") as HTMLInputElement).checked,
+        internalLinksAdded: (document.getElementById("seo-links") as HTMLInputElement).checked,
+        notes: ((document.getElementById("seo-notes") as HTMLTextAreaElement).value || "").trim() || null,
+      };
+    }
+
     function showSuggestions(query: string) {
       const box = document.getElementById("tag-suggestions")!;
       if (!query) { box.style.display = "none"; return; }
@@ -307,6 +344,7 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
       const contentMarkdown = crepe.getMarkdown();
       const categoryId = (document.getElementById("category") as HTMLSelectElement).value || null;
       const tagIds = getSelectedTagIds();
+      const seoChecklist = getSeoChecklist();
       const status = document.getElementById("form-status")!;
 
       if (!title || !slug) {
@@ -323,7 +361,7 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
           credentials: "include",
           body: JSON.stringify({
             query: `mutation UpdatePost($id: String!, $input: UpdatePostInput!) { updatePost(id: $id, input: $input) { id } }`,
-            variables: { id: postId, input: { title, slug, contentMarkdown, excerpt, categoryId, tagIds: tagIds.length ? tagIds : null } },
+            variables: { id: postId, input: { title, slug, contentMarkdown, excerpt, categoryId, tagIds: tagIds.length ? tagIds : null, seoChecklist } },
           }),
         });
         const json = await res.json();

@@ -43,6 +43,21 @@ type Post {
   publishedAt: String
   createdAt: String!
   updatedAt: String!
+  seoTitle: String
+  metaDescription: String
+  jsonLd: String
+  ogImageAlt: String
+  seoChecklist: SeoChecklist
+}
+
+type SeoChecklist {
+  intentCovered: Boolean!
+  originalInsight: Boolean!
+  firsthandExperience: Boolean!
+  evidenceAndSources: Boolean!
+  clearTitleAndDescription: Boolean!
+  internalLinksAdded: Boolean!
+  notes: String
 }
 
 type PostConnection {
@@ -71,6 +86,7 @@ input CreatePostInput {
   excerpt: String
   categoryId: String
   tagIds: [String!]
+  seoChecklist: SeoChecklistInput
 }
 
 input UpdatePostInput {
@@ -80,6 +96,17 @@ input UpdatePostInput {
   excerpt: String
   categoryId: String
   tagIds: [String!]
+  seoChecklist: SeoChecklistInput
+}
+
+input SeoChecklistInput {
+  intentCovered: Boolean!
+  originalInsight: Boolean!
+  firsthandExperience: Boolean!
+  evidenceAndSources: Boolean!
+  clearTitleAndDescription: Boolean!
+  internalLinksAdded: Boolean!
+  notes: String
 }
 
 input CreateCategoryInput {
@@ -102,6 +129,7 @@ type Query {
     offset: Int = 0
   ): PostConnection!
   post(slug: String!): Post
+  postById(id: String!): Post
   categories: [Category!]!
   tags: [Tag!]!
   siteSettings: SiteSettings!

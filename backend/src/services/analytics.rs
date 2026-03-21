@@ -79,6 +79,30 @@ pub async fn update_read_time(
     Ok(())
 }
 
+/// Record a field Web Vitals sample.
+pub async fn record_web_vital(
+    db: &DynDb,
+    page_path: &str,
+    hash: &str,
+    metric_name: &str,
+    metric_value: f64,
+    rating: &str,
+) -> anyhow::Result<()> {
+    db.execute(
+        "INSERT INTO web_vitals (page_path, visitor_hash, metric_name, metric_value, rating)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        vec![
+            DbValue::Text(page_path.to_string()),
+            DbValue::Text(hash.to_string()),
+            DbValue::Text(metric_name.to_string()),
+            DbValue::Real(metric_value),
+            DbValue::Text(rating.to_string()),
+        ],
+    )
+    .await?;
+    Ok(())
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct DailyStat {
     pub date: String,
@@ -98,6 +122,16 @@ pub struct PageStat {
     pub page_path: String,
     pub views: i64,
     pub avg_read_time: f64,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct WebVitalStat {
+    pub metric_name: String,
+    pub sample_count: i64,
+    pub avg_value: f64,
+    pub good_count: i64,
+    pub needs_improvement_count: i64,
+    pub poor_count: i64,
 }
 
 /// Get daily stats for the last N days.
@@ -177,6 +211,42 @@ pub async fn top_pages(db: &DynDb, days: i64) -> anyhow::Result<Vec<PageStat>> {
                 Some(crate::db::DbValue::Integer(n)) => *n as f64,
                 _ => 0.0,
             },
+        })
+        .collect())
+}
+
+/// Get aggregated field Web Vitals for the last N days.
+pub async fn web_vitals_stats(db: &DynDb, days: i64) -> anyhow::Result<Vec<WebVitalStat>> {
+    let rows = db
+        .query(
+            "SELECT
+                metric_name,
+                COUNT(*) as samples,
+                ROUND(AVG(metric_value), 2) as avg_value,
+                SUM(CASE WHEN rating = 'good' THEN 1 ELSE 0 END) as good_count,
+                SUM(CASE WHEN rating = 'needs-improvement' THEN 1 ELSE 0 END) as ni_count,
+                SUM(CASE WHEN rating = 'poor' THEN 1 ELSE 0 END) as poor_count
+             FROM web_vitals
+             WHERE created_at >= datetime('now', ?1)
+             GROUP BY metric_name
+             ORDER BY metric_name",
+            vec![DbValue::Text(format!("-{days} days"))],
+        )
+        .await?;
+
+    Ok(rows
+        .iter()
+        .map(|r| WebVitalStat {
+            metric_name: r.get_string("metric_name").unwrap_or_default(),
+            sample_count: r.get_i64("samples").unwrap_or(0),
+            avg_value: match r.get("avg_value") {
+                Some(crate::db::DbValue::Real(f)) => *f,
+                Some(crate::db::DbValue::Integer(n)) => *n as f64,
+                _ => 0.0,
+            },
+            good_count: r.get_i64("good_count").unwrap_or(0),
+            needs_improvement_count: r.get_i64("ni_count").unwrap_or(0),
+            poor_count: r.get_i64("poor_count").unwrap_or(0),
         })
         .collect())
 }

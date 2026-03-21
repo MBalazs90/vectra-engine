@@ -104,6 +104,26 @@ const MIGRATIONS: &[&str] = &[
     INSERT OR IGNORE INTO site_settings (key, value) VALUES ('site_title', 'AstroPaper');
     INSERT OR IGNORE INTO site_settings (key, value) VALUES ('site_description', 'A minimal, responsive and SEO-friendly blog.');
     ",
+    // Migration 6: Editorial SEO checklist
+    "
+    ALTER TABLE posts ADD COLUMN seo_checklist_json TEXT;
+    ",
+    // Migration 7: Field Web Vitals
+    "
+    CREATE TABLE IF NOT EXISTS web_vitals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        page_path TEXT NOT NULL,
+        visitor_hash TEXT NOT NULL,
+        metric_name TEXT NOT NULL,
+        metric_value REAL NOT NULL,
+        rating TEXT NOT NULL DEFAULT 'needs-improvement',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_web_vitals_created ON web_vitals(created_at);
+    CREATE INDEX IF NOT EXISTS idx_web_vitals_page_metric ON web_vitals(page_path, metric_name);
+    CREATE INDEX IF NOT EXISTS idx_web_vitals_hash_created ON web_vitals(visitor_hash, created_at);
+    ",
 ];
 
 pub async fn run_migrations(db: &dyn DbClient) -> anyhow::Result<()> {

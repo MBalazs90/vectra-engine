@@ -84,7 +84,10 @@ async fn graphql_handler(
 }
 
 /// POST /api/track — cookieless pageview tracking.
-/// Accepts JSON: { "path": "/posts/slug", "readTime": 0 }
+/// Accepts JSON:
+/// { "path": "/posts/slug", "readTime": 0 }
+/// or
+/// { "path": "/posts/slug", "metricName": "LCP", "metricValue": 1800, "rating": "good" }
 async fn track_pageview(
     State(db): State<db::DynDb>,
     headers: axum::http::HeaderMap,
@@ -92,6 +95,9 @@ async fn track_pageview(
 ) -> impl IntoResponse {
     let path = body["path"].as_str().unwrap_or("/");
     let read_time = body["readTime"].as_i64().unwrap_or(0);
+    let metric_name = body["metricName"].as_str();
+    let metric_value = body["metricValue"].as_f64();
+    let rating = body["rating"].as_str().unwrap_or("needs-improvement");
 
     // Extract IP — check X-Forwarded-For (behind proxy/CF), then peer addr
     let ip = headers
@@ -115,7 +121,17 @@ async fn track_pageview(
 
     let hash = services::analytics::visitor_hash(&ip, &ua);
 
-    if read_time > 0 {
+    if let (Some(metric_name), Some(metric_value)) = (metric_name, metric_value) {
+        let _ = services::analytics::record_web_vital(
+            &db,
+            path,
+            &hash,
+            metric_name,
+            metric_value,
+            rating,
+        )
+        .await;
+    } else if read_time > 0 {
         // Update read time for existing view
         let _ = services::analytics::update_read_time(&db, path, &hash, read_time).await;
     } else {
@@ -160,6 +176,9 @@ async fn get_analytics(
     let pages = services::analytics::top_pages(&db, days)
         .await
         .unwrap_or_default();
+    let web_vitals = services::analytics::web_vitals_stats(&db, days)
+        .await
+        .unwrap_or_default();
 
     let total_views: i64 = daily.iter().map(|d| d.views).sum();
     let total_uniques: i64 = daily.iter().map(|d| d.unique_visitors).sum();
@@ -187,6 +206,7 @@ async fn get_analytics(
             "daily": daily,
             "countries": countries,
             "topPages": pages,
+            "webVitals": web_vitals,
         })),
     )
 }

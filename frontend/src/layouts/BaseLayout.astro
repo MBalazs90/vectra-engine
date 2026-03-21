@@ -406,6 +406,55 @@ function isActivePublicNav(href: string) {
         var path = location.pathname;
         var start = Date.now();
         var sent = false;
+        var sentVitals = {};
+        var lcpValue = 0;
+        var clsValue = 0;
+        var inpValue = 0;
+
+        function rateMetric(name, value) {
+          if (name === "CLS") {
+            if (value <= 0.1) return "good";
+            if (value <= 0.25) return "needs-improvement";
+            return "poor";
+          }
+          if (name === "LCP") {
+            if (value <= 2500) return "good";
+            if (value <= 4000) return "needs-improvement";
+            return "poor";
+          }
+          if (name === "INP") {
+            if (value <= 200) return "good";
+            if (value <= 500) return "needs-improvement";
+            return "poor";
+          }
+          if (name === "FCP") {
+            if (value <= 1800) return "good";
+            if (value <= 3000) return "needs-improvement";
+            return "poor";
+          }
+          if (name === "TTFB") {
+            if (value <= 800) return "good";
+            if (value <= 1800) return "needs-improvement";
+            return "poor";
+          }
+          return "needs-improvement";
+        }
+
+        function sendVital(name, value) {
+          if (!value || sentVitals[name]) return;
+          sentVitals[name] = true;
+          fetch("/api/track", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              path: path,
+              metricName: name,
+              metricValue: Math.round(value * 100) / 100,
+              rating: rateMetric(name, value)
+            }),
+            keepalive: true
+          }).catch(function(){});
+        }
 
         // Record pageview
         fetch("/api/track", {
@@ -431,6 +480,84 @@ function isActivePublicNav(href: string) {
           if (document.visibilityState === "hidden") sendReadTime();
         });
         window.addEventListener("pagehide", sendReadTime);
+
+        // TTFB
+        try {
+          var navEntries = performance.getEntriesByType("navigation");
+          if (navEntries && navEntries[0]) {
+            var nav = navEntries[0];
+            if (nav.responseStart && nav.requestStart) {
+              sendVital("TTFB", nav.responseStart - nav.requestStart);
+            }
+          }
+        } catch (e) {}
+
+        // FCP
+        try {
+          new PerformanceObserver(function(list) {
+            list.getEntries().forEach(function(entry) {
+              if (entry.name === "first-contentful-paint") {
+                sendVital("FCP", entry.startTime);
+              }
+            });
+          }).observe({ type: "paint", buffered: true });
+        } catch (e) {}
+
+        // LCP
+        try {
+          var lcpObserver = new PerformanceObserver(function(list) {
+            var entries = list.getEntries();
+            var lastEntry = entries[entries.length - 1];
+            if (lastEntry) lcpValue = lastEntry.startTime;
+          });
+          lcpObserver.observe({ type: "largest-contentful-paint", buffered: true });
+          document.addEventListener("visibilitychange", function() {
+            if (document.visibilityState === "hidden") {
+              sendVital("LCP", lcpValue);
+              lcpObserver.disconnect();
+            }
+          });
+        } catch (e) {}
+
+        // CLS
+        try {
+          var clsObserver = new PerformanceObserver(function(list) {
+            list.getEntries().forEach(function(entry) {
+              if (!entry.hadRecentInput) clsValue += entry.value;
+            });
+          });
+          clsObserver.observe({ type: "layout-shift", buffered: true });
+          document.addEventListener("visibilitychange", function() {
+            if (document.visibilityState === "hidden") {
+              sendVital("CLS", clsValue);
+              clsObserver.disconnect();
+            }
+          });
+        } catch (e) {}
+
+        // Best-effort INP via Event Timing when supported.
+        try {
+          var supportsEventTiming =
+            window.PerformanceObserver &&
+            PerformanceObserver.supportedEntryTypes &&
+            PerformanceObserver.supportedEntryTypes.indexOf("event") !== -1;
+          if (supportsEventTiming) {
+            var inpObserver = new PerformanceObserver(function(list) {
+              list.getEntries().forEach(function(entry) {
+                if (entry.interactionId && entry.duration > inpValue) {
+                  inpValue = entry.duration;
+                }
+              });
+            });
+            inpObserver.observe({ type: "event", buffered: true, durationThreshold: 40 });
+            document.addEventListener("visibilitychange", function() {
+              if (document.visibilityState === "hidden") {
+                sendVital("INP", inpValue);
+                inpObserver.disconnect();
+              }
+            });
+          }
+        } catch (e) {}
       })();
     </script>
   </body>

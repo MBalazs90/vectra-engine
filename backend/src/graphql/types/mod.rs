@@ -1,5 +1,27 @@
 use async_graphql::{Enum, InputObject, SimpleObject};
 
+#[derive(Debug, Clone, SimpleObject, serde::Serialize, serde::Deserialize)]
+pub struct SeoChecklist {
+    pub intent_covered: bool,
+    pub original_insight: bool,
+    pub firsthand_experience: bool,
+    pub evidence_and_sources: bool,
+    pub clear_title_and_description: bool,
+    pub internal_links_added: bool,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, InputObject, serde::Serialize, serde::Deserialize)]
+pub struct SeoChecklistInput {
+    pub intent_covered: bool,
+    pub original_insight: bool,
+    pub firsthand_experience: bool,
+    pub evidence_and_sources: bool,
+    pub clear_title_and_description: bool,
+    pub internal_links_added: bool,
+    pub notes: Option<String>,
+}
+
 #[derive(Debug, Clone, SimpleObject)]
 pub struct Post {
     pub id: String,
@@ -23,6 +45,8 @@ pub struct Post {
     pub json_ld: Option<String>,
     /// AI-generated OG image alt text.
     pub og_image_alt: Option<String>,
+    /// Editorial SEO quality checklist maintained in admin.
+    pub seo_checklist: Option<SeoChecklist>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
@@ -86,6 +110,7 @@ pub struct CreatePostInput {
     pub excerpt: Option<String>,
     pub category_id: Option<String>,
     pub tag_ids: Option<Vec<String>>,
+    pub seo_checklist: Option<SeoChecklistInput>,
 }
 
 #[derive(Debug, InputObject)]
@@ -96,6 +121,7 @@ pub struct UpdatePostInput {
     pub excerpt: Option<String>,
     pub category_id: Option<String>,
     pub tag_ids: Option<Vec<String>>,
+    pub seo_checklist: Option<SeoChecklistInput>,
 }
 
 #[derive(Debug, InputObject)]

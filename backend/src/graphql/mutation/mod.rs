@@ -308,16 +308,25 @@ impl SettingsMutation {
         }
 
         // Return updated settings
-        let rows = db.query("SELECT key, value FROM site_settings", vec![]).await?;
+        let rows = db
+            .query("SELECT key, value FROM site_settings", vec![])
+            .await?;
         let mut title = "AstroPaper".to_string();
         let mut description = "A minimal, responsive and SEO-friendly blog.".to_string();
         for row in &rows {
             match row.get_str("key") {
-                Some("site_title") => { title = row.get_string("value").unwrap_or(title); }
-                Some("site_description") => { description = row.get_string("value").unwrap_or(description); }
+                Some("site_title") => {
+                    title = row.get_string("value").unwrap_or(title);
+                }
+                Some("site_description") => {
+                    description = row.get_string("value").unwrap_or(description);
+                }
                 _ => {}
             }
         }
-        Ok(SiteSettings { site_title: title, site_description: description })
+        Ok(SiteSettings {
+            site_title: title,
+            site_description: description,
+        })
     }
 }

@@ -191,40 +191,25 @@ jobs:
         env:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
 
-      - name: Update Cloudflare DNS (before old task stops)
+      - name: Wait for ECS service to stabilize
+        run: |
+          echo "Waiting for service to stabilize..."
+          aws ecs wait services-stable \
+            --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
+            --services vectra \
+            --region ${{ env.AWS_REGION }}
+
+      - name: Update Cloudflare DNS
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ZONE_ID: ${{ secrets.CF_ZONE_ID }}
         run: |
           CLUSTER="arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01"
 
-          # Wait for the NEW task to become RUNNING (during rolling update, both old and new are up)
-          echo "Waiting for new task to become running..."
-          for i in $(seq 1 30); do
-            TASK_ARNS=$(aws ecs list-tasks --cluster "$CLUSTER" \
-              --service-name vectra --desired-status RUNNING \
-              --query "taskArns" --output json --region ${{ env.AWS_REGION }})
-            COUNT=$(echo "$TASK_ARNS" | jq 'length')
-            echo "  Running tasks: $COUNT (attempt $i/30)"
-            if [ "$COUNT" -ge 1 ]; then
-              # Get the newest task (started most recently = the new deployment)
-              TASK_ARN=$(aws ecs describe-tasks --cluster "$CLUSTER" \
-                --tasks $(echo "$TASK_ARNS" | jq -r '.[]') \
-                --query "sort_by(tasks, &startedAt)[-1].taskArn" \
-                --output text --region ${{ env.AWS_REGION }})
-              # Check if this task's containers are healthy
-              HEALTH=$(aws ecs describe-tasks --cluster "$CLUSTER" \
-                --tasks "$TASK_ARN" \
-                --query "tasks[0].healthStatus" \
-                --output text --region ${{ env.AWS_REGION }})
-              if [ "$HEALTH" = "HEALTHY" ]; then
-                echo "  New task is healthy: $TASK_ARN"
-                break
-              fi
-              echo "  Newest task health: $HEALTH, waiting..."
-            fi
-            sleep 10
-          done
+          # Service is stable — only the new task is running
+          TASK_ARN=$(aws ecs list-tasks --cluster "$CLUSTER" \
+            --service-name vectra --desired-status RUNNING \
+            --query "taskArns[0]" --output text --region ${{ env.AWS_REGION }})
 
           if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
             echo "ERROR: No running task found"
@@ -241,7 +226,7 @@ jobs:
             --query "NetworkInterfaces[0].Association.PublicIp" \
             --output text --region ${{ env.AWS_REGION }})
 
-          echo "New task IP: $PUBLIC_IP"
+          echo "Task IP: $PUBLIC_IP"
 
           for RECORD_NAME in "blog.bal4zs.me" "bal4zs.me"; do
             RECORD_ID=$(curl -s -X GET \
@@ -267,11 +252,3 @@ jobs:
             fi
             echo "Updated $RECORD_NAME → $PUBLIC_IP"
           done
-
-      - name: Wait for ECS service to stabilize
-        run: |
-          echo "Waiting for service to stabilize..."
-          aws ecs wait services-stable \
-            --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
-            --services vectra \
-            --region ${{ env.AWS_REGION }}

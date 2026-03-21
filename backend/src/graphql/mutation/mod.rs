@@ -12,7 +12,7 @@ use crate::services::{ai_metadata::AiMetadataService, embedding::EmbeddingServic
 use auth::AuthMutation;
 
 #[derive(MergedObject, Default)]
-pub struct MutationRoot(PostMutation, AuthMutation);
+pub struct MutationRoot(PostMutation, AuthMutation, SettingsMutation);
 
 /// Validate a slug: must be non-empty, max 200 chars, only lowercase alphanumeric + hyphens.
 fn validate_slug(slug: &str) -> Result<()> {
@@ -276,5 +276,48 @@ impl PostMutation {
         require_auth(ctx)?;
         let db = ctx.data::<DynDb>()?;
         Ok(post_service::delete_tag(db, &id).await?)
+    }
+}
+
+#[derive(Default)]
+pub struct SettingsMutation;
+
+#[Object]
+impl SettingsMutation {
+    /// Update site settings (requires authentication).
+    async fn update_site_settings(
+        &self,
+        ctx: &Context<'_>,
+        site_title: Option<String>,
+        site_description: Option<String>,
+    ) -> Result<SiteSettings> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+
+        if let Some(ref title) = site_title {
+            db.execute(
+                "INSERT INTO site_settings (key, value) VALUES ('site_title', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1",
+                vec![crate::db::DbValue::Text(title.clone())],
+            ).await?;
+        }
+        if let Some(ref desc) = site_description {
+            db.execute(
+                "INSERT INTO site_settings (key, value) VALUES ('site_description', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1",
+                vec![crate::db::DbValue::Text(desc.clone())],
+            ).await?;
+        }
+
+        // Return updated settings
+        let rows = db.query("SELECT key, value FROM site_settings", vec![]).await?;
+        let mut title = "AstroPaper".to_string();
+        let mut description = "A minimal, responsive and SEO-friendly blog.".to_string();
+        for row in &rows {
+            match row.get_str("key") {
+                Some("site_title") => { title = row.get_string("value").unwrap_or(title); }
+                Some("site_description") => { description = row.get_string("value").unwrap_or(description); }
+                _ => {}
+            }
+        }
+        Ok(SiteSettings { site_title: title, site_description: description })
     }
 }

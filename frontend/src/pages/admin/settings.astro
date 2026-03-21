@@ -15,13 +15,16 @@ if (!user) return Astro.redirect(loginUrl());
       <div class="space-y-4" style="max-width: 24rem;">
         <div>
           <label class="label">Site Title</label>
-          <input type="text" class="input" value="AstroPaper" />
+          <input type="text" id="site-title" class="input" value="" />
         </div>
         <div>
           <label class="label">Site Description</label>
-          <textarea class="textarea" rows="2">A minimal, responsive and SEO-friendly blog.</textarea>
+          <textarea id="site-description" class="textarea" rows="2"></textarea>
         </div>
-        <button class="btn-primary">Save Changes</button>
+        <div class="flex items-center gap-3">
+          <button id="save-settings-btn" class="btn-primary">Save Changes</button>
+          <span id="settings-status" class="text-sm" style="display: none;"></span>
+        </div>
       </div>
     </div>
 
@@ -95,6 +98,39 @@ if (!user) return Astro.redirect(loginUrl());
       if (json.errors) throw new Error(json.errors[0].message);
       return json.data;
     }
+
+    // ── General settings ──
+    const titleInput = document.getElementById("site-title") as HTMLInputElement;
+    const descInput = document.getElementById("site-description") as HTMLTextAreaElement;
+    const settingsStatus = document.getElementById("settings-status")!;
+
+    // Load current settings
+    (async () => {
+      try {
+        const data = await gql(`query { siteSettings { siteTitle siteDescription } }`);
+        titleInput.value = data.siteSettings.siteTitle;
+        descInput.value = data.siteSettings.siteDescription;
+      } catch (e) {}
+    })();
+
+    document.getElementById("save-settings-btn")?.addEventListener("click", async () => {
+      try {
+        const data = await gql(
+          `mutation UpdateSettings($title: String, $desc: String) {
+            updateSiteSettings(siteTitle: $title, siteDescription: $desc) { siteTitle siteDescription }
+          }`,
+          { title: titleInput.value, desc: descInput.value }
+        );
+        settingsStatus.textContent = "Saved!";
+        settingsStatus.style.color = "oklch(0.5 0.15 154.449)";
+        settingsStatus.style.display = "inline";
+        setTimeout(() => { settingsStatus.style.display = "none"; }, 2000);
+      } catch (err: any) {
+        settingsStatus.textContent = err.message;
+        settingsStatus.style.color = "var(--color-destructive)";
+        settingsStatus.style.display = "inline";
+      }
+    });
 
     const setupSection = document.getElementById("totp-setup-section")!;
     const qrSection = document.getElementById("totp-qr-section")!;

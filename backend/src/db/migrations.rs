@@ -94,6 +94,16 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE posts ADD COLUMN json_ld TEXT;
     ALTER TABLE posts ADD COLUMN og_image_alt TEXT;
     ",
+    // Migration 5: Site settings (key-value store)
+    "
+    CREATE TABLE IF NOT EXISTS site_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+
+    INSERT OR IGNORE INTO site_settings (key, value) VALUES ('site_title', 'AstroPaper');
+    INSERT OR IGNORE INTO site_settings (key, value) VALUES ('site_description', 'A minimal, responsive and SEO-friendly blog.');
+    ",
 ];
 
 pub async fn run_migrations(db: &dyn DbClient) -> anyhow::Result<()> {

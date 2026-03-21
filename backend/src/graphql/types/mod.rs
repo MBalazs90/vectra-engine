@@ -110,3 +110,9 @@ pub struct CreateTagInput {
     pub name: String,
     pub slug: String,
 }
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct SiteSettings {
+    pub site_title: String,
+    pub site_description: String,
+}

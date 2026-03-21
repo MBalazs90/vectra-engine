@@ -19,4 +19,7 @@ config:
   vectra-infra:adminSecret:
     secure: v1:52R1ejJB+rvjNpGm:r2kUo5BijLdne0VtLqst6awj3ScNEjL9HL0hXB9k6GEEqN6MYE8fDFMsV+L03eEO
   vectra-infra:openaiApiKey:
-    secure: v1:zAdIkNOAraUVlUdL:2nBVhGSiVoAM0i6wFbfRoA==
+    secure: v1:639qAbfEydY968rE:97NmnRe13dGjpqo6T3KiaZyh5V0xOgkEFpa3pSfDyqlDaKBjp30oORwT23ogmnQUrhFUCqHKLREmm8SfBmuvtZyF6X2BXZtBjSEdk9+6mRvrxjq57/ZKMUQOK5mZdpOuHFHj0F0Se+p13/9Wk7SFlEhKGfAZol8FEV3J4cYVhmWVOz9eyE8KDOfUxDMuWx4zzYtMSOPV4or+mxEeb4UV1nbBNbvHZRcqq3YPh17LMBGo1kAC
+  vectra-infra:pineconeApiKey:
+    secure: v1:oeNd1mj109+e9HqO:SCSdVEesPdiQ2P2nQVScExYUTk3NW+X5J2OUYnYQ18HzGZyFFqtDvGqkNLMHwvoQdeurBTgfsTR+d43Zt87nntcfMUBU3TNcb/rFl4ZRgohTBxyAvEqfgc4r
+  vectra-infra:pineconeIndexHost: https://blog-search-p9k622x.svc.aped-4627-b74a.pinecone.io

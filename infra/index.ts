@@ -19,6 +19,8 @@ const sessionSecret = config.requireSecret("sessionSecret");
 const graphqlSecret = config.getSecret("graphqlSecret") || pulumi.output("");
 const adminSecret = config.getSecret("adminSecret") || pulumi.output("");
 const openaiApiKey = config.getSecret("openaiApiKey") || pulumi.output("");
+const pineconeApiKey = config.getSecret("pineconeApiKey") || pulumi.output("");
+const pineconeIndexHost = config.get("pineconeIndexHost") || "";
 
 // Image tags (overridden in CI via --config)
 const backendTag = config.get("backendTag") || "latest";
@@ -185,8 +187,13 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
     },
   }],
   containerDefinitions: pulumi.all([
-    sessionSecret, graphqlSecret, adminSecret, openaiApiKey, logGroup.name,
-  ]).apply(([sessSecret, gqlSecret, admSecret, oaiKey, logGroupName]) =>
+    sessionSecret,
+    graphqlSecret,
+    adminSecret,
+    openaiApiKey,
+    pineconeApiKey,
+    logGroup.name,
+  ]).apply(([sessSecret, gqlSecret, admSecret, oaiKey, pineKey, logGroupName]) =>
     JSON.stringify([
       {
         name: "backend",
@@ -211,6 +218,8 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
           { name: "SECURITY__GRAPHQL_SECRET", value: gqlSecret },
           { name: "SECURITY__ADMIN_SECRET", value: admSecret },
           { name: "OPENAI__API_KEY", value: oaiKey },
+          { name: "PINECONE__API_KEY", value: pineKey },
+          { name: "PINECONE__INDEX_HOST", value: pineconeIndexHost },
           { name: "RUST_LOG", value: "backend=info,tower_http=info" },
         ],
         healthCheck: {

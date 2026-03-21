@@ -96,6 +96,14 @@ pub struct Tag {
 }
 
 #[derive(Debug, Clone, SimpleObject)]
+pub struct TagSuggestion {
+    pub name: String,
+    pub slug: String,
+    pub reason: Option<String>,
+    pub existing: bool,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
 pub struct PostConnection {
     pub nodes: Vec<Post>,
     pub total_count: i64,

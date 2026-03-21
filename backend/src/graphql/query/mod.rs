@@ -6,7 +6,7 @@ use crate::auth::middleware::require_auth;
 use crate::auth::session::AuthUser;
 use crate::db::DynDb;
 use crate::graphql::types::*;
-use crate::services::{embedding::EmbeddingService, post_service};
+use crate::services::{ai_metadata::AiMetadataService, embedding::EmbeddingService, post_service};
 
 pub struct QueryRoot;
 
@@ -110,6 +110,30 @@ impl QueryRoot {
     async fn tags(&self, ctx: &Context<'_>) -> Result<Vec<Tag>> {
         let db = ctx.data::<DynDb>()?;
         Ok(post_service::list_tags(db).await?)
+    }
+
+    /// Suggest SEO-friendly tags for an article draft (requires authentication).
+    async fn suggest_tags(
+        &self,
+        ctx: &Context<'_>,
+        title: String,
+        excerpt: Option<String>,
+        content_markdown: String,
+    ) -> Result<Vec<TagSuggestion>> {
+        require_auth(ctx)?;
+        let ai = ctx
+            .data_opt::<Arc<AiMetadataService>>()
+            .ok_or("AI tag suggestions are not configured")?;
+        let db = ctx.data::<DynDb>()?;
+        let existing_tags = post_service::list_tags(db).await?;
+        Ok(ai
+            .suggest_tags(
+                &title,
+                excerpt.as_deref().unwrap_or(""),
+                &content_markdown,
+                &existing_tags,
+            )
+            .await?)
     }
 
     /// Semantic search for posts via Pinecone.

@@ -29,6 +29,13 @@ type Tag {
   slug: String!
 }
 
+type TagSuggestion {
+  name: String!
+  slug: String!
+  reason: String
+  existing: Boolean!
+}
+
 type Post {
   id: String!
   title: String!
@@ -132,6 +139,11 @@ type Query {
   postById(id: String!): Post
   categories: [Category!]!
   tags: [Tag!]!
+  suggestTags(
+    title: String!
+    excerpt: String
+    contentMarkdown: String!
+  ): [TagSuggestion!]!
   siteSettings: SiteSettings!
 }
 

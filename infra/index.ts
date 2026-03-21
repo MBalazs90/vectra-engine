@@ -32,11 +32,14 @@ const cloudflareIpv4 = [
   "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
 ];
 
-// ── Security Group (Cloudflare only) ──
+// ── Security Group (Cloudflare + VPC for NLB health checks) ──
 const sg = new aws.ec2.SecurityGroup("vectra-sg", {
   vpcId,
-  description: "Vectra - allow traffic from Cloudflare only",
+  description: "Vectra - allow traffic from Cloudflare and NLB health checks",
   ingress: [
+    // NLB health checks come from within the VPC
+    { protocol: "tcp", fromPort: 80, toPort: 80, cidrBlocks: ["10.0.0.0/16"] },
+    // Cloudflare traffic (NLB preserves source IP)
     ...cloudflareIpv4.map(cidr => ({
       protocol: "tcp", fromPort: 80, toPort: 80, cidrBlocks: [cidr],
     })),

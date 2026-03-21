@@ -12,16 +12,14 @@ use crate::services::{ai_metadata::AiMetadataService, embedding::EmbeddingServic
 use auth::AuthMutation;
 
 fn normalize_setting(value: &Option<String>) -> Option<String> {
-    value.as_ref().map(|v| v.trim().to_string()).and_then(|v| {
-        if v.is_empty() { None } else { Some(v) }
-    })
+    value.as_ref().map(|v| v.trim().to_string()).and_then(
+        |v| {
+            if v.is_empty() { None } else { Some(v) }
+        },
+    )
 }
 
-async fn upsert_site_setting(
-    db: &DynDb,
-    key: &str,
-    value: Option<String>,
-) -> anyhow::Result<()> {
+async fn upsert_site_setting(db: &DynDb, key: &str, value: Option<String>) -> anyhow::Result<()> {
     match value {
         Some(value) => {
             db.execute(
@@ -362,6 +360,7 @@ pub struct SettingsMutation;
 #[Object]
 impl SettingsMutation {
     /// Update site settings (requires authentication).
+    #[allow(clippy::too_many_arguments)]
     async fn update_site_settings(
         &self,
         ctx: &Context<'_>,
@@ -393,12 +392,7 @@ impl SettingsMutation {
         }
 
         upsert_site_setting(db, "social_github", normalize_setting(&social_github)).await?;
-        upsert_site_setting(
-            db,
-            "social_instagram",
-            normalize_setting(&social_instagram),
-        )
-        .await?;
+        upsert_site_setting(db, "social_instagram", normalize_setting(&social_instagram)).await?;
         upsert_site_setting(db, "social_linkedin", normalize_setting(&social_linkedin)).await?;
         upsert_site_setting(db, "social_email", normalize_setting(&social_email)).await?;
         upsert_site_setting(db, "social_x", normalize_setting(&social_x)).await?;

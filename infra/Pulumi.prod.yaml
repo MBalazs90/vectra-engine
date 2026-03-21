@@ -1,8 +1,8 @@
+encryptionsalt: v1:0dG7OhIc7ds=:v1:9HeF4zjq7X1V5dVG:SWz6Mv4z+VlQ2YxacF6EuReTZiYtwA==
 config:
   aws:region: eu-west-1
   vectra-infra:vpcId: vpc-098237d4c5b9df6fd
-  vectra-infra:subnetIds:
-    - subnet-0aec04cdbc66a5a6e
+  vectra-infra:subnetIds: '["subnet-0aec04cdbc66a5a6e"]'
   vectra-infra:clusterArn: arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01
   vectra-infra:ecrRegistry: 983686533151.dkr.ecr.eu-west-1.amazonaws.com
   vectra-infra:ecrRepository: bm-infra/vectra
@@ -13,10 +13,10 @@ config:
   vectra-infra:cpu: "512"
   vectra-infra:memory: "1024"
   vectra-infra:sessionSecret:
-    secure: AAABAF35DOtbPD1+RkR0OQC4q3NVJg2lxq/UTauXYgGnAvWSwLa13x2c+GbFoLd3EJpusjrxy3hn53llJ9i5KQpgiFZAJ/+KRUIPl4poYY/NkEOkU+kBS8SIj99FKDEE
+    secure: v1:nupl0+lVatDNsn3V:TqBPb+WYzUZfxVf5atX/QaAPk+aAO1fJGzDT9dc67bQYIhpBF1ZAqfx4QGWmMZgBa2ePhz0u2MCzkKbJ
   vectra-infra:graphqlSecret:
-    secure: AAABAKHgFYQhboRHpxHevuVhA6LrScjw8tnaW27QR0r/hfyDWMGa0k+8oW5WhkYQzUiwsvph9vmP99XiPEAn5Q==
+    secure: v1:TCZx4gWktBrSKXnj:OPpHXu579c51rxDyiotmy2Pl68Rx1fnTz9b7wvk2m8gGLd3MPyrtKvt9T+sdXHsZ
   vectra-infra:adminSecret:
-    secure: AAABAG6eKf09tuXU0EF40v4rRoC4PeSvvLDJ5HTUk5b/3Z0OZJMhgtm7porPz+Qw7aa9iHo5Pxi87720IxjilA==
+    secure: v1:52R1ejJB+rvjNpGm:r2kUo5BijLdne0VtLqst6awj3ScNEjL9HL0hXB9k6GEEqN6MYE8fDFMsV+L03eEO
   vectra-infra:openaiApiKey:
-    secure: AAABADlCxfuYLVWXh7qvT7k7nvIA7/SeOb/MJYSpb6I=
+    secure: v1:zAdIkNOAraUVlUdL:2nBVhGSiVoAM0i6wFbfRoA==

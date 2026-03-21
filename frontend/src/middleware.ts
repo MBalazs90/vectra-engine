@@ -33,7 +33,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const response = await next();
 
   // ── Edge caching for public pages ──
-  if (!pathname.startsWith("/admin") && !pathname.startsWith("/auth") && !pathname.startsWith("/api") && !pathname.startsWith("/gate-") && pathname !== "/graphql") {
+  if (!pathname.startsWith("/admin") && !pathname.startsWith("/auth") && !pathname.startsWith("/api") && !pathname.startsWith("/gate-") && !pathname.startsWith("/uploads") && pathname !== "/graphql") {
     // Cache-Control: browsers don't cache, but Cloudflare edge does for 60s
     response.headers.set("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
   }

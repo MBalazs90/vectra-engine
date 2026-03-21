@@ -150,7 +150,7 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
     JSON.stringify([
       {
         name: "backend",
-        image: `${ecrRegistry}/${ecrRepository}:backend-${backendTag}`,
+        image: `${ecrRegistry}/${ecrRepository}:${backendTag}`,
         essential: true,
         portMappings: [{ containerPort: 3000, protocol: "tcp" }],
         mountPoints: [{
@@ -191,7 +191,7 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
       },
       {
         name: "frontend",
-        image: `${ecrRegistry}/${ecrRepository}:frontend-${frontendTag}`,
+        image: `${ecrRegistry}/${ecrRepository}:${frontendTag}`,
         essential: true,
         dependsOn: [{ containerName: "backend", condition: "HEALTHY" }],
         portMappings: [{ containerPort: 80, protocol: "tcp" }],

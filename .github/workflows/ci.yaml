@@ -19,8 +19,30 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      infra: ${{ steps.filter.outputs.infra }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+            frontend:
+              - 'frontend/**'
+            infra:
+              - 'infra/**'
+
   backend-check:
     name: Backend Lint & Test
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -42,6 +64,8 @@ jobs:
 
   frontend-check:
     name: Frontend Build Check
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,9 +82,13 @@ jobs:
 
   deploy:
     name: Deploy to ECS Fargate
-    needs: [backend-check, frontend-check]
+    needs: [changes, backend-check, frontend-check]
+    if: |
+      always() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (needs.backend-check.result == 'success' || needs.backend-check.result == 'skipped') &&
+      (needs.frontend-check.result == 'success' || needs.frontend-check.result == 'skipped')
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     steps:
       - uses: actions/checkout@v4
@@ -78,21 +106,59 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Resolve image tags
+        id: tags
+        run: |
+          # Use current SHA for changed components, find latest existing tag for unchanged
+          if [ "${{ needs.changes.outputs.backend }}" == "true" ]; then
+            echo "backend=backend-${{ github.sha }}" >> $GITHUB_OUTPUT
+            echo "build_backend=true" >> $GITHUB_OUTPUT
+          else
+            TAG=$(aws ecr describe-images --repository-name ${{ env.ECR_REPOSITORY }} \
+              --query "sort_by(imageDetails[?starts_with(imageTags[0],'backend-')],&imagePushedAt)[-1].imageTags[0]" \
+              --output text --region ${{ env.AWS_REGION }} 2>/dev/null || echo "")
+            if [ -z "$TAG" ] || [ "$TAG" == "None" ]; then
+              echo "build_backend=true" >> $GITHUB_OUTPUT
+              echo "backend=backend-${{ github.sha }}" >> $GITHUB_OUTPUT
+            else
+              echo "build_backend=false" >> $GITHUB_OUTPUT
+              echo "backend=$TAG" >> $GITHUB_OUTPUT
+            fi
+          fi
+
+          if [ "${{ needs.changes.outputs.frontend }}" == "true" ]; then
+            echo "frontend=frontend-${{ github.sha }}" >> $GITHUB_OUTPUT
+            echo "build_frontend=true" >> $GITHUB_OUTPUT
+          else
+            TAG=$(aws ecr describe-images --repository-name ${{ env.ECR_REPOSITORY }} \
+              --query "sort_by(imageDetails[?starts_with(imageTags[0],'frontend-')],&imagePushedAt)[-1].imageTags[0]" \
+              --output text --region ${{ env.AWS_REGION }} 2>/dev/null || echo "")
+            if [ -z "$TAG" ] || [ "$TAG" == "None" ]; then
+              echo "build_frontend=true" >> $GITHUB_OUTPUT
+              echo "frontend=frontend-${{ github.sha }}" >> $GITHUB_OUTPUT
+            else
+              echo "build_frontend=false" >> $GITHUB_OUTPUT
+              echo "frontend=$TAG" >> $GITHUB_OUTPUT
+            fi
+          fi
+
       - name: Build and push backend image
+        if: steps.tags.outputs.build_backend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: backend
           push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:backend-${{ github.sha }}
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.tags.outputs.backend }}
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
 
       - name: Build and push frontend image
+        if: steps.tags.outputs.build_frontend == 'true'
         uses: docker/build-push-action@v6
         with:
           context: frontend
           push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:frontend-${{ github.sha }}
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.tags.outputs.frontend }}
           build-args: |
             PUBLIC_BACKEND_URL=http://localhost:3000
             GRAPHQL_SECRET=${{ secrets.GRAPHQL_SECRET }}
@@ -119,8 +185,8 @@ jobs:
           cloud-url: s3://vectra-engine-pulumi-state?region=eu-west-1
           config-map: |
             {
-              "vectra-infra:backendTag": {"value": "${{ github.sha }}"},
-              "vectra-infra:frontendTag": {"value": "${{ github.sha }}"}
+              "vectra-infra:backendTag": {"value": "${{ steps.tags.outputs.backend }}","path": false},
+              "vectra-infra:frontendTag": {"value": "${{ steps.tags.outputs.frontend }}","path": false}
             }
         env:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}

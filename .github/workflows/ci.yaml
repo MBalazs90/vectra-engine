@@ -196,10 +196,24 @@ jobs:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
 
       - name: Wait for ECS service to stabilize
+        timeout-minutes: 15
         run: |
           echo "Waiting for service to stabilize..."
-          aws ecs wait services-stable \
-            --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
-            --services vectra \
-            --region ${{ env.AWS_REGION }}
-          echo "Service stable. NLB routes traffic via static EIP."
+          for i in $(seq 1 60); do
+            STATUS=$(aws ecs describe-services \
+              --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
+              --services vectra --region ${{ env.AWS_REGION }} \
+              --query "services[0].deployments | length(@)" --output text)
+            RUNNING=$(aws ecs describe-services \
+              --cluster arn:aws:ecs:eu-west-1:983686533151:cluster/ecs-prod-01 \
+              --services vectra --region ${{ env.AWS_REGION }} \
+              --query "services[0].runningCount" --output text)
+            echo "  Deployments: $STATUS, Running: $RUNNING (attempt $i/60)"
+            if [ "$STATUS" = "1" ] && [ "$RUNNING" = "1" ]; then
+              echo "Service stable."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Timed out waiting for service to stabilize"
+          exit 1

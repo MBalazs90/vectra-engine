@@ -5,21 +5,24 @@ import { POSTS_QUERY } from "../lib/queries";
 
 export async function GET(context: APIContext) {
   let posts: any[] = [];
+  let siteName = "AstroPaper";
+  let siteDescription = "A minimal, responsive and SEO-friendly blog.";
 
   try {
-    const data: any = await client.request(POSTS_QUERY, {
-      status: "PUBLISHED",
-      limit: 50,
-      offset: 0,
-    });
-    posts = data.posts.nodes;
+    const [postsData, settingsData]: any[] = await Promise.all([
+      client.request(POSTS_QUERY, { status: "PUBLISHED", limit: 50, offset: 0 }),
+      client.request(`query { siteSettings { siteTitle siteDescription } }`),
+    ]);
+    posts = postsData.posts.nodes;
+    siteName = settingsData.siteSettings.siteTitle || siteName;
+    siteDescription = settingsData.siteSettings.siteDescription || siteDescription;
   } catch (e) {
-    console.error("RSS: failed to fetch posts:", e);
+    console.error("RSS: failed to fetch data:", e);
   }
 
   return rss({
-    title: "AstroPaper",
-    description: "A minimal, responsive and SEO-friendly blog.",
+    title: siteName,
+    description: siteDescription,
     site: context.site ?? "http://localhost:4321",
     items: posts.map((post) => ({
       title: post.title,

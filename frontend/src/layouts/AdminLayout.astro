@@ -1,6 +1,7 @@
 ---
 import "../styles/admin.css";
 import type { AuthUser } from "../lib/admin-auth";
+import { client } from "../lib/graphql-client";
 
 interface Props {
   title?: string;
@@ -13,6 +14,12 @@ const currentPath = Astro.url.pathname;
 
 const adminSecret = process.env.ADMIN_SECRET || "";
 const g = adminSecret ? `/gate-${adminSecret}` : ""; // gate prefix for links
+
+let siteName = "AstroPaper";
+try {
+  const data = await client.request(`query { siteSettings { siteTitle } }`);
+  siteName = data.siteSettings.siteTitle || siteName;
+} catch {}
 
 function isActive(href: string) {
   if (href === "/admin" || href === "/admin/") {
@@ -79,7 +86,7 @@ const navGroups = [
         <!-- Brand -->
         <a href={`${g}/admin`} class="flex items-center gap-2 px-3 py-2 mb-4">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-          <span class="font-semibold text-base">AstroPaper</span>
+          <span class="font-semibold text-base">{siteName}</span>
         </a>
 
         <!-- Navigation -->

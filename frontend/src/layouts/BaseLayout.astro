@@ -1,6 +1,7 @@
 ---
 import "../styles/global.css";
 import { getSessionUser } from "../lib/admin-auth";
+import { client } from "../lib/graphql-client";
 
 interface Props {
   title?: string;
@@ -8,8 +9,17 @@ interface Props {
   canonicalURL?: string;
 }
 
-const { title = "AstroPaper", description = "A minimal, responsive and SEO-friendly blog.", canonicalURL } = Astro.props;
-const fullTitle = title === "AstroPaper" ? title : `${title} | AstroPaper`;
+// Fetch site settings from DB
+let siteName = "AstroPaper";
+let siteDescription = "A minimal, responsive and SEO-friendly blog.";
+try {
+  const data = await client.request(`query { siteSettings { siteTitle siteDescription } }`);
+  siteName = data.siteSettings.siteTitle || siteName;
+  siteDescription = data.siteSettings.siteDescription || siteDescription;
+} catch {}
+
+const { title, description = siteDescription, canonicalURL } = Astro.props;
+const fullTitle = title ? `${title} | ${siteName}` : siteName;
 const siteUrl = (Astro.site ?? "http://localhost:4321").toString().replace(/\/$/, "");
 const canonical = canonicalURL ?? `${siteUrl}${Astro.url.pathname}`;
 
@@ -43,7 +53,7 @@ const loginHref = `${gatePrefix}/auth/login`;
 
     <meta name="theme-color" content="#fdfdfd" />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" type="application/rss+xml" title="AstroPaper" href="/rss.xml" />
+    <link rel="alternate" type="application/rss+xml" title={siteName} href="/rss.xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -61,7 +71,7 @@ const loginHref = `${gatePrefix}/auth/login`;
       <div class="app-layout flex items-center justify-between py-4 sm:py-6">
         <!-- Logo -->
         <a href="/" class="text-xl font-bold hover:text-[var(--color-accent)] transition-colors whitespace-nowrap">
-          AstroPaper
+          {siteName}
         </a>
 
         <!-- Nav — always visible, wraps on very small screens -->
@@ -117,7 +127,7 @@ const loginHref = `${gatePrefix}/auth/login`;
               target={href.startsWith("mailto") ? undefined : "_blank"}
               rel={href.startsWith("mailto") ? undefined : "noopener noreferrer"}
               class="group p-2 hover:rotate-6 sm:p-1"
-              title={`${label} on AstroPaper`}
+              title={`${label} on ${siteName}`}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"

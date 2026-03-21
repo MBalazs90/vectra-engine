@@ -51,6 +51,45 @@ const sg = new aws.ec2.SecurityGroup("vectra-sg", {
   ],
 });
 
+// ── EFS (persistent storage for SQLite + uploads) ──
+const efsSg = new aws.ec2.SecurityGroup("vectra-efs-sg", {
+  vpcId,
+  description: "Vectra EFS - allow NFS from task SG",
+  ingress: [{
+    protocol: "tcp", fromPort: 2049, toPort: 2049,
+    securityGroups: [sg.id],
+  }],
+  egress: [
+    { protocol: "-1", fromPort: 0, toPort: 0, cidrBlocks: ["0.0.0.0/0"] },
+  ],
+});
+
+const efs = new aws.efs.FileSystem("vectra-efs", {
+  encrypted: true,
+  performanceMode: "generalPurpose",
+  throughputMode: "bursting",
+  tags: { Name: "vectra-data" },
+});
+
+// One mount target per subnet
+const mountTargets = subnetIds.map((subnetId, i) =>
+  new aws.efs.MountTarget(`vectra-efs-mt-${i}`, {
+    fileSystemId: efs.id,
+    subnetId,
+    securityGroups: [efsSg.id],
+  })
+);
+
+// Access point for the backend container (runs as root in container)
+const efsAccessPoint = new aws.efs.AccessPoint("vectra-efs-ap", {
+  fileSystemId: efs.id,
+  posixUser: { uid: 0, gid: 0 },
+  rootDirectory: {
+    path: "/vectra-data",
+    creationInfo: { ownerUid: 0, ownerGid: 0, permissions: "755" },
+  },
+});
+
 // ── IAM Roles ──
 const taskExecutionRole = new aws.iam.Role("vectra-task-execution-role", {
   assumeRolePolicy: JSON.stringify({
@@ -94,6 +133,17 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
   memory,
   executionRoleArn: taskExecutionRole.arn,
   taskRoleArn: taskRole.arn,
+  volumes: [{
+    name: "vectra-data",
+    efsVolumeConfiguration: {
+      fileSystemId: efs.id,
+      transitEncryption: "ENABLED",
+      authorizationConfig: {
+        accessPointId: efsAccessPoint.id,
+        iam: "DISABLED",
+      },
+    },
+  }],
   containerDefinitions: pulumi.all([
     sessionSecret, graphqlSecret, adminSecret, openaiApiKey, logGroup.name,
   ]).apply(([sessSecret, gqlSecret, admSecret, oaiKey, logGroupName]) =>
@@ -103,11 +153,16 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
         image: `${ecrRegistry}/${ecrRepository}:backend-${backendTag}`,
         essential: true,
         portMappings: [{ containerPort: 3000, protocol: "tcp" }],
+        mountPoints: [{
+          sourceVolume: "vectra-data",
+          containerPath: "/data",
+          readOnly: false,
+        }],
         environment: [
           { name: "APP_ENV", value: "production" },
           { name: "SERVER__HOST", value: "0.0.0.0" },
           { name: "SERVER__PORT", value: "3000" },
-          { name: "DATABASE__URL", value: "file:blog.db" },
+          { name: "DATABASE__URL", value: "file:/data/blog.db" },
           { name: "AUTH__RP_ID", value: rpId },
           { name: "AUTH__RP_ORIGIN", value: rpOrigin },
           { name: "AUTH__SESSION_SECRET", value: sessSecret },

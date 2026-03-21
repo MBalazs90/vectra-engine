@@ -9,7 +9,8 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y ca-certificates curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=builder /build/target/release/backend ./backend
-RUN mkdir -p uploads config
+RUN mkdir -p config
 EXPOSE 3000
 ENV CONFIG_DIR=/app/config
-CMD ["./backend"]
+# Create /data/uploads on EFS at startup, then symlink so the app finds it at ./uploads
+CMD ["sh", "-c", "mkdir -p /data/uploads && ln -sfn /data/uploads /app/uploads && exec ./backend"]

@@ -7,6 +7,7 @@ interface Props {
   title?: string;
   description?: string;
   canonicalURL?: string;
+  noindex?: boolean;
 }
 
 // Fetch site settings from DB
@@ -42,10 +43,28 @@ try {
   } catch {}
 } catch {}
 
-const { title, description = siteDescription, canonicalURL } = Astro.props;
+const { title, description = siteDescription, canonicalURL, noindex = false } = Astro.props;
 const fullTitle = title ? `${title} | ${siteName}` : siteName;
 const siteUrl = (Astro.site ?? "http://localhost:4321").toString().replace(/\/$/, "");
 const canonical = canonicalURL ?? `${siteUrl}${Astro.url.pathname}`;
+const sameAs = socialLinks
+  .map((link) => link.href)
+  .filter((href) => href && !href.startsWith("mailto:"));
+const websiteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: siteName,
+  description: siteDescription,
+  url: siteUrl,
+  inLanguage: "en",
+};
+const organizationJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: siteName,
+  url: siteUrl,
+  ...(sameAs.length > 0 ? { sameAs } : {}),
+};
 
 const user = await getSessionUser(Astro.request.headers.get("cookie"));
 const adminSecret = process.env.ADMIN_SECRET || "";
@@ -65,6 +84,8 @@ function isActivePublicNav(href: string) {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex,follow" />}
+    {noindex && <meta name="googlebot" content="noindex,follow" />}
     <title>{fullTitle}</title>
 
     <!-- Prevent FOUC: apply theme before paint -->
@@ -83,6 +104,8 @@ function isActivePublicNav(href: string) {
     <meta name="theme-color" content="#fdfdfd" />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" type="application/rss+xml" title={siteName} href="/rss.xml" />
+    <script type="application/ld+json" set:html={JSON.stringify(websiteJsonLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(organizationJsonLd)} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

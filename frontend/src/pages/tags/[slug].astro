@@ -1,0 +1,101 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import PostCard from "../../components/PostCard.astro";
+import { client } from "../../lib/graphql-client";
+import { TAGS_QUERY, POSTS_QUERY } from "../../lib/queries";
+
+const { slug } = Astro.params;
+const url = new URL(Astro.request.url);
+const siteUrl = (Astro.site ?? url.origin).toString().replace(/\/$/, "");
+
+let tag: { id: string; name: string; slug: string } | null = null;
+let posts: any[] = [];
+
+try {
+  const tagsData: any = await client.request(TAGS_QUERY);
+  tag = tagsData.tags.find((item: any) => item.slug === slug) ?? null;
+
+  if (tag) {
+    const postsData: any = await client.request(POSTS_QUERY, {
+      status: "PUBLISHED",
+      tagSlug: slug,
+      limit: 50,
+      offset: 0,
+    });
+    posts = postsData.posts.nodes;
+  }
+} catch (e) {
+  console.error("Failed to fetch tag page:", e);
+}
+
+if (!tag) {
+  return Astro.redirect("/404");
+}
+
+const canonicalURL = `${siteUrl}/tags/${tag.slug}`;
+const breadcrumbJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    {
+      "@type": "ListItem",
+      position: 1,
+      name: "Home",
+      item: siteUrl,
+    },
+    {
+      "@type": "ListItem",
+      position: 2,
+      name: "Tags",
+      item: `${siteUrl}/tags`,
+    },
+    {
+      "@type": "ListItem",
+      position: 3,
+      name: tag.name,
+      item: canonicalURL,
+    },
+  ],
+};
+---
+
+<BaseLayout
+  title={`Tag: ${tag.name}`}
+  description={`Articles tagged with ${tag.name}.`}
+  canonicalURL={canonicalURL}
+>
+  <script type="application/ld+json" set:html={JSON.stringify(breadcrumbJsonLd)} />
+
+  <div class="app-layout py-8">
+    <nav class="mb-6 text-sm opacity-70">
+      <a href="/" class="hover:text-[var(--color-accent)]">Home</a>
+      <span class="mx-1">&gt;</span>
+      <a href="/tags" class="hover:text-[var(--color-accent)]">Tags</a>
+      <span class="mx-1">&gt;</span>
+      <span>{tag.name}</span>
+    </nav>
+
+    <h1 class="text-2xl sm:text-3xl font-bold mb-2">
+      Tag: <span class="text-[var(--color-accent)]">#{tag.name}</span>
+    </h1>
+    <p class="text-sm opacity-70 mb-6">
+      {posts.length} post{posts.length === 1 ? "" : "s"} filed under this topic.
+    </p>
+
+    {posts.length === 0 ? (
+      <p class="py-8 opacity-60">No posts with this tag yet.</p>
+    ) : (
+      <ul>
+        {posts.map((post) => (
+          <PostCard
+            title={post.title}
+            slug={post.slug}
+            excerpt={post.excerpt}
+            publishedAt={post.publishedAt}
+            tags={post.tags}
+          />
+        ))}
+      </ul>
+    )}
+  </div>
+</BaseLayout>

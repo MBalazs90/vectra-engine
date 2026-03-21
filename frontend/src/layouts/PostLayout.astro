@@ -5,6 +5,7 @@ interface Props {
   title: string;
   slug?: string;
   author?: string;
+  excerpt?: string;
   publishedAt?: string;
   modifiedAt?: string;
   category?: { name: string; slug: string };
@@ -15,12 +16,24 @@ interface Props {
   ogImageAlt?: string;
 }
 
-const { title, slug, author, publishedAt, modifiedAt, category, tags = [], seoTitle, metaDescription, jsonLd, ogImageAlt } = Astro.props;
+const { title, slug, author, excerpt, publishedAt, modifiedAt, category, tags = [], seoTitle, metaDescription, jsonLd, ogImageAlt } = Astro.props;
 const siteUrl = (Astro.site ?? "http://localhost:4321").toString().replace(/\/$/, "");
 const canonicalURL = slug ? `${siteUrl}/posts/${slug}` : undefined;
 const postUrl = slug ? `${siteUrl}/posts/${slug}` : siteUrl;
 const encodedUrl = encodeURIComponent(postUrl);
 const encodedTitle = encodeURIComponent(title);
+const publisherName = new URL(siteUrl).hostname.replace(/^www\./, "");
+const descriptionText = metaDescription || excerpt || title;
+
+function parseJsonLd(raw?: string) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed[0] : parsed;
+  } catch {
+    return null;
+  }
+}
 
 function formatDateTime(dateStr?: string) {
   if (!dateStr) return "";
@@ -36,24 +49,93 @@ function formatDateTime(dateStr?: string) {
   });
   return `${date} | ${time}`;
 }
+
+const baseJsonLd = parseJsonLd(jsonLd) ?? {};
+const articleJsonLd = {
+  "@context": "https://schema.org",
+  "@type": baseJsonLd["@type"] || "BlogPosting",
+  headline: seoTitle || title,
+  description: descriptionText,
+  url: postUrl,
+  mainEntityOfPage: postUrl,
+  ...(publishedAt ? { datePublished: publishedAt } : {}),
+  ...(modifiedAt ? { dateModified: modifiedAt } : {}),
+  ...(author
+    ? {
+        author: {
+          "@type": "Person",
+          name: author,
+          url: `${siteUrl}/about`,
+        },
+      }
+    : {}),
+  publisher: {
+    "@type": "Organization",
+    name: publisherName,
+    url: siteUrl,
+  },
+  ...(category ? { articleSection: category.name } : {}),
+  ...(tags.length > 0 ? { keywords: tags.map((tag) => tag.name) } : {}),
+  isPartOf: {
+    "@type": "WebSite",
+    name: publisherName,
+    url: siteUrl,
+  },
+  ...baseJsonLd,
+};
+
+const breadcrumbJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    {
+      "@type": "ListItem",
+      position: 1,
+      name: "Home",
+      item: siteUrl,
+    },
+    {
+      "@type": "ListItem",
+      position: 2,
+      name: "Posts",
+      item: `${siteUrl}/posts`,
+    },
+    {
+      "@type": "ListItem",
+      position: 3,
+      name: title,
+      item: postUrl,
+    },
+  ],
+};
 ---
 
-<BaseLayout title={seoTitle || title} description={metaDescription} canonicalURL={canonicalURL}>
-  {/* JSON-LD structured data (AI-generated on publish) */}
-  {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
+<BaseLayout title={seoTitle || title} description={descriptionText} canonicalURL={canonicalURL}>
+  <script type="application/ld+json" set:html={JSON.stringify(articleJsonLd)} />
+  <script type="application/ld+json" set:html={JSON.stringify(breadcrumbJsonLd)} />
 
   {/* Open Graph meta tags */}
   <meta property="og:title" content={seoTitle || title} />
   {metaDescription && <meta property="og:description" content={metaDescription} />}
   <meta property="og:type" content="article" />
   <meta property="og:url" content={postUrl} />
+  <meta property="og:site_name" content={publisherName} />
   {publishedAt && <meta property="article:published_time" content={publishedAt} />}
+  {modifiedAt && <meta property="article:modified_time" content={modifiedAt} />}
   {author && <meta property="article:author" content={author} />}
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content={seoTitle || title} />
   {metaDescription && <meta name="twitter:description" content={metaDescription} />}
 
   <div class="app-layout py-8">
+    <nav class="mb-4 text-sm opacity-70">
+      <a href="/" class="hover:text-[var(--color-accent)]">Home</a>
+      <span class="mx-1">&gt;</span>
+      <a href="/posts" class="hover:text-[var(--color-accent)]">Posts</a>
+      <span class="mx-1">&gt;</span>
+      <span>{title}</span>
+    </nav>
+
     <!-- Go back -->
     <button onclick="history.back()" class="link-btn mb-4 opacity-70 cursor-pointer">
       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -66,12 +148,34 @@ function formatDateTime(dateStr?: string) {
         {title}
       </h1>
 
-      <!-- Datetime -->
-      {publishedAt && (
-        <div class="flex items-center gap-2 opacity-70 mb-1">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 2v4"/><path d="M8 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M4 6h16v3H4z" fill="currentColor" stroke="none"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>
-          <time datetime={publishedAt} class="text-sm">{formatDateTime(publishedAt)}</time>
+      {(author || publishedAt || modifiedAt || category) && (
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm opacity-70 mb-3">
+          {author && (
+            <span>
+              By <a href="/about" class="hover:text-[var(--color-accent)]">{author}</a>
+            </span>
+          )}
+          {category && (
+            <span>
+              In <span class="text-[var(--color-accent)]">{category.name}</span>
+            </span>
+          )}
+          {publishedAt && (
+            <div class="flex items-center gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 2v4"/><path d="M8 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M4 6h16v3H4z" fill="currentColor" stroke="none"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>
+              <time datetime={publishedAt}>{formatDateTime(publishedAt)}</time>
+            </div>
+          )}
+          {modifiedAt && modifiedAt !== publishedAt && (
+            <span>Updated {formatDateTime(modifiedAt)}</span>
+          )}
         </div>
+      )}
+
+      {excerpt && (
+        <p class="mb-3 max-w-2xl text-base opacity-80">
+          {excerpt}
+        </p>
       )}
 
       <hr class="my-6" />
@@ -88,7 +192,7 @@ function formatDateTime(dateStr?: string) {
     {tags.length > 0 && (
       <div class="flex flex-wrap gap-4 mt-10 mb-6">
         {tags.map((tag) => (
-          <a href={`/tags?tag=${tag.slug}`} class="tag-link">
+          <a href={`/tags/${tag.slug}`} class="tag-link">
             <span class="text-[var(--color-accent)]">#</span>{tag.name}
           </a>
         ))}

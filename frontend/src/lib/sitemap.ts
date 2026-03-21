@@ -15,8 +15,9 @@ export async function getAllSitemapEntries(site: string): Promise<SitemapEntry[]
   const entries: SitemapEntry[] = [
     { loc: `${site}/`, changefreq: "daily", priority: "1.0" },
     { loc: `${site}/posts`, changefreq: "daily", priority: "0.8" },
-    { loc: `${site}/search`, changefreq: "monthly", priority: "0.4" },
     { loc: `${site}/tags`, changefreq: "weekly", priority: "0.6" },
+    { loc: `${site}/about`, changefreq: "monthly", priority: "0.5" },
+    { loc: `${site}/archives`, changefreq: "weekly", priority: "0.5" },
   ];
 
   try {
@@ -37,7 +38,7 @@ export async function getAllSitemapEntries(site: string): Promise<SitemapEntry[]
 
     for (const tag of tagsData.tags) {
       entries.push({
-        loc: `${site}/tags?tag=${tag.slug}`,
+        loc: `${site}/tags/${tag.slug}`,
         changefreq: "weekly",
         priority: "0.5",
       });

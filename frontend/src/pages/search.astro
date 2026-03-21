@@ -23,6 +23,8 @@ const SEARCH_QUERY = `
 
 const url = new URL(Astro.request.url);
 const query = url.searchParams.get("q") || "";
+const siteUrl = (Astro.site ?? url.origin).toString().replace(/\/$/, "");
+const canonicalURL = `${siteUrl}/search`;
 
 let results: any[] = [];
 
@@ -39,7 +41,7 @@ if (query) {
 }
 ---
 
-<BaseLayout title="Search">
+<BaseLayout title="Search" canonicalURL={canonicalURL} noindex={true}>
   <div class="app-layout py-8">
     <!-- Breadcrumb -->
     <nav class="mb-6 text-sm opacity-70">

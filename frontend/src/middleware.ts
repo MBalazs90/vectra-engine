@@ -33,7 +33,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const response = await next();
 
   // ── Edge caching for public pages ──
-  if (!pathname.startsWith("/admin") && !pathname.startsWith("/auth") && !pathname.startsWith("/api") && !pathname.startsWith("/gate-")) {
+  if (!pathname.startsWith("/admin") && !pathname.startsWith("/auth") && !pathname.startsWith("/api") && !pathname.startsWith("/gate-") && pathname !== "/graphql") {
     response.headers.set("CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
   }
 

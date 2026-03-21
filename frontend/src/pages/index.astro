@@ -6,54 +6,95 @@ import { POSTS_QUERY } from "../lib/queries";
 
 let recentPosts: any[] = [];
 let totalCount = 0;
+let siteTitle = "AstroPaper";
+let siteDescription = "A minimal, responsive and SEO-friendly blog.";
+const socialLinks = [
+  { href: "https://github.com", label: "GitHub", svg: '<path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />' },
+  { href: "https://instagram.com", label: "Instagram", svg: '<rect x="2" y="2" width="20" height="20" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" y1="6.5" x2="17.51" y2="6.5" />' },
+  { href: "https://linkedin.com", label: "LinkedIn", svg: '<path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z" /><rect x="2" y="9" width="4" height="12" /><circle cx="4" cy="4" r="2" />' },
+  { href: "mailto:contact@example.com", label: "Email", svg: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" />' },
+  { href: "https://x.com", label: "X", svg: '<path d="M4 4l11.733 16h4.267l-11.733-16z" /><path d="M4 20l6.768-6.768m2.46-2.46L20 4" />' },
+  { href: "https://t.me", label: "Telegram", svg: '<path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M15 10l-4 4l6 6l4 -16l-18 7l4 2l2 6l3 -4"/>' },
+  { href: "https://mastodon.social", label: "Mastodon", viewBox: "0 0 1000 1000", svg: '<path fill="currentColor" d="M499 112q-93 1-166 11q-81 11-128 33l-14 8q-16 10-32 25q-22 21-38 47q-21 33-32 73q-14 47-14 103v37q0 77 1 119q3 113 18 188q19 95 62 154q50 67 134 89q109 29 210 24q46-3 88-12q30-7 55-17l19-8l-4-75l-22 6q-28 6-57 10q-41 6-78 4q-53-1-80-7q-43-8-67-30q-29-25-35-72q-2-14-2-29l25 6q31 6 65 10q48 7 93 9q42 2 92-2q32-2 88-9t107-30q49-23 81.5-54.5t38.5-63.5q9-45 13-109q4-46 5-97v-41q0-56-14-103q-11-40-32-73q-16-26-38-47q-15-15-32-25q-12-8-14-8q-46-22-127-33q-74-10-166-11h-3zM367 267q73 0 109 56l24 39l24-39q36-56 109-56q63 0 101 43t38 117v239h-95v-232q0-74-61-74q-69 0-69 88v127h-94v-127q0-88-69-88q-61 0-61 74v232h-95v-239q0-74 38-117t101-43z" />' },
+  { href: "https://bsky.app", label: "Bluesky", svg: '<path d="M12 10.8c-1.087-2.114-4.046-6.053-6.798-7.995C2.566.944 1.561 1.266.902 1.565.139 1.908 0 3.08 0 3.768c0 .69.378 5.65.624 6.479.785 2.63 3.569 3.519 6.126 3.147-4.388.614-5.662 2.643-3.151 5.676 2.853 3.321 5.063.456 6.401-2.272.195-.396.314-.656.363-.788a.039.039 0 0 1 .074 0c.05.132.168.392.363.788 1.338 2.728 3.548 5.593 6.401 2.272 2.511-3.033 1.237-5.062-3.151-5.676 2.557.372 5.341-.517 6.126-3.147.246-.828.624-5.79.624-6.478 0-.69-.139-1.861-.902-2.206-.66-.298-1.664-.62-4.3 1.24C12.046 4.747 9.087 8.686 12 10.8z" />' },
+] as { href: string; label: string; svg: string; viewBox?: string }[];
 
 try {
-  const data: any = await client.request(POSTS_QUERY, {
-    status: "PUBLISHED",
-    limit: 4,
-    offset: 0,
-  });
-  recentPosts = data.posts.nodes;
-  totalCount = data.posts.totalCount;
+  const [postsData, settingsData]: any[] = await Promise.all([
+    client.request(POSTS_QUERY, {
+      status: "PUBLISHED",
+      limit: 5,
+      offset: 0,
+    }),
+    client.request(`query { siteSettings { siteTitle siteDescription } }`),
+  ]);
+  recentPosts = postsData.posts.nodes;
+  totalCount = postsData.posts.totalCount;
+  siteTitle = settingsData.siteSettings.siteTitle || siteTitle;
+  siteDescription = settingsData.siteSettings.siteDescription || siteDescription;
 } catch (e) {
   console.error("Failed to fetch posts:", e);
 }
 ---
 
 <BaseLayout>
-  <div class="app-layout">
-    <!-- Hero -->
-    <section class="py-12 sm:py-16">
-      <h1 class="text-3xl sm:text-4xl font-bold mb-2">Mingalaba <span class="text-nowrap">👋🏻</span></h1>
-      <p class="text-sm sm:text-base opacity-80 leading-relaxed max-w-lg mt-4">
-        A minimal, responsive and SEO-friendly blog theme. Built with Astro and powered by a Rust GraphQL backend.
-      </p>
-      <p class="mt-3 text-sm">
-        Read the blog posts or check the
-        <a href="/tags" class="underline decoration-dashed underline-offset-4 hover:text-[var(--color-accent)]">
-          tags page
-        </a>
-        for topics.
-      </p>
+  <div class="app-layout home-shell">
+    <section id="hero">
+      <h1>{siteDescription}</h1>
+
       <a
-        href="/rss.xml"
         target="_blank"
-        class="inline-flex items-center gap-1 mt-3 text-sm opacity-70 hover:opacity-100 hover:text-[var(--color-accent)] transition-all"
+        href="/rss.xml"
+        class="rss-link"
+        aria-label="RSS Feed"
         title="RSS Feed"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>
-        RSS Feed
+        <svg xmlns="http://www.w3.org/2000/svg" class="rss-icon" viewBox="0 0 24 24">
+          <path d="M19 20.001C19 11.729 12.271 5 4 5v2c7.168 0 13 5.832 13 13.001h2z"></path>
+          <path d="M12 20.001h2C14 14.486 9.514 10 4 10v2c4.411 0 8 3.589 8 8.001z"></path>
+          <circle cx="6" cy="18" r="2"></circle>
+        </svg>
       </a>
+
+      <p class="hero-copy">
+        Read the latest writing from {siteTitle}. Explore posts, tags, and long-form notes on software, systems, and whatever is worth keeping.
+      </p>
+
+      <div class="social-wrapper">
+        <div class="social-label">Social Links:</div>
+        <div class="social-links">
+          {socialLinks.map(({ href, label, svg, viewBox }) => (
+            <a
+              href={href}
+              target={href.startsWith("mailto") ? undefined : "_blank"}
+              rel={href.startsWith("mailto") ? undefined : "noopener noreferrer"}
+              class="social-link"
+              title={`${label} on ${siteTitle}`}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="social-icon"
+                width="22"
+                height="22"
+                viewBox={viewBox || "0 0 24 24"}
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                set:html={svg}
+              />
+              <span class="sr-only">{label}</span>
+            </a>
+          ))}
+        </div>
+      </div>
     </section>
 
     <hr />
 
-    <!-- Recent Posts -->
-    <section class="py-8">
-      <h2 class="text-2xl font-bold mb-2">Recent Posts</h2>
+    <section id="recent-posts">
+      <h2>Recent Posts</h2>
 
       {recentPosts.length === 0 ? (
-        <p class="py-8 opacity-60">
+        <p class="empty-state">
           No published posts yet.
         </p>
       ) : (
@@ -71,12 +112,145 @@ try {
         </ul>
       )}
 
-      <div class="text-center mt-8 mb-4">
-        <a href="/posts" class="link-btn text-base" style="display: inline-flex;">
+      <div class="all-posts-btn-wrapper">
+        <a href="/posts" class="link-btn all-posts-link">
           All Posts
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="m11.293 17.293 1.414 1.414L19.414 12l-6.707-6.707-1.414 1.414L15.586 11H6v2h9.586z"></path>
+          </svg>
         </a>
       </div>
     </section>
   </div>
 </BaseLayout>
+
+<style>
+  .home-shell {
+    padding-top: 2rem;
+    padding-bottom: 2rem;
+  }
+
+  #hero {
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+  }
+
+  #hero h1 {
+    display: inline-block;
+    margin: 1rem 0;
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+
+  .rss-link {
+    display: inline-block;
+    margin-bottom: 1.5rem;
+    color: var(--color-accent);
+  }
+
+  .rss-icon {
+    width: 1.7rem;
+    height: 1.7rem;
+    fill: currentColor;
+    transform: scale(1.12);
+    transform-origin: center;
+  }
+
+  .hero-copy {
+    margin: 0.5rem 0;
+    font-size: clamp(0.98rem, 2.15vw, 1.16rem);
+    line-height: 1.6;
+    opacity: 0.92;
+  }
+
+  .social-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 1rem;
+  }
+
+  .social-label {
+    white-space: nowrap;
+    font-size: 1rem;
+  }
+
+  .social-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem;
+  }
+
+  .social-link {
+    display: inline-block;
+    padding: 0.35rem;
+    min-height: auto;
+    color: inherit;
+    transition: color 0.15s ease, transform 0.15s ease;
+  }
+
+  .social-link:hover {
+    color: var(--color-accent);
+    transform: translateY(-1px);
+  }
+
+  .social-icon {
+    display: inline-block;
+    width: 22px;
+    height: 22px;
+    fill: transparent;
+    stroke: currentColor;
+    stroke-width: 2;
+    opacity: 0.9;
+  }
+
+  #recent-posts {
+    padding-top: 3rem;
+    padding-bottom: 1.5rem;
+  }
+
+  #recent-posts h2 {
+    margin-bottom: 1rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .empty-state {
+    padding: 2rem 0;
+    opacity: 0.6;
+  }
+
+  .all-posts-btn-wrapper {
+    margin: 2rem 0;
+    text-align: center;
+  }
+
+  .all-posts-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .all-posts-link svg {
+    width: 1.1rem;
+    height: 1.1rem;
+    fill: currentColor;
+  }
+
+  @media (min-width: 640px) {
+    #hero h1 {
+      margin: 2rem 0;
+      font-size: 3rem;
+      line-height: 1;
+    }
+
+    .social-wrapper {
+      flex-direction: row;
+      align-items: center;
+    }
+  }
+</style>

@@ -261,7 +261,7 @@ const taskDefinition = new aws.ecs.TaskDefinition("vectra-task", {
 });
 
 // ── ECS Service ──
-const service = new aws.ecs.Service("vectra-service", {
+const service = new aws.ecs.Service("vectra-service-v2", {
   name: "vectra",
   cluster: clusterArn,
   taskDefinition: taskDefinition.arn,

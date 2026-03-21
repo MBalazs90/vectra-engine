@@ -115,4 +115,12 @@ pub struct CreateTagInput {
 pub struct SiteSettings {
     pub site_title: String,
     pub site_description: String,
+    pub social_github: Option<String>,
+    pub social_instagram: Option<String>,
+    pub social_linkedin: Option<String>,
+    pub social_email: Option<String>,
+    pub social_x: Option<String>,
+    pub social_telegram: Option<String>,
+    pub social_mastodon: Option<String>,
+    pub social_bluesky: Option<String>,
 }

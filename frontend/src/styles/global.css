@@ -136,6 +136,11 @@ body {
   transition: color 0.15s, background-color 0.15s;
 }
 
+.menu-items .menu-text-link {
+  display: block;
+  text-align: center;
+}
+
 .menu-items a:hover,
 .menu-items .theme-btn:hover {
   color: var(--color-accent);
@@ -201,6 +206,15 @@ body {
     min-height: 2rem;
     justify-content: center;
     padding: 0.3rem 0.5rem;
+  }
+
+  .menu-items .menu-text-link {
+    display: inline;
+    width: auto;
+    min-height: auto;
+    padding: 0.25rem 0.5rem;
+    font-weight: 500;
+    line-height: normal;
   }
 
   .archives-text {
@@ -270,7 +284,7 @@ p a, li a, dd a, dt a, blockquote a, td a,
   text-decoration-line: underline;
   text-decoration-style: wavy;
   text-decoration-thickness: 2px;
-  text-underline-offset: 8px;
+  text-underline-offset: 4px;
 }
 
 /* ── Focus ── */

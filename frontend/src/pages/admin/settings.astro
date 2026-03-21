@@ -8,7 +8,14 @@ if (!user) return Astro.redirect(loginUrl());
 ---
 
 <AdminLayout title="Settings" description="Configure your account and blog." user={user}>
-  <div class="grid lg:grid-cols-2 gap-6">
+  <Fragment slot="header-actions">
+    <div class="flex items-center justify-start gap-3 sm:justify-end">
+      <span id="settings-status" class="text-sm" style="display: none;"></span>
+      <button id="save-settings-btn" class="btn-primary">Save Changes</button>
+    </div>
+  </Fragment>
+
+  <div class="grid gap-6">
     <!-- General settings -->
     <div class="card">
       <h3 class="text-sm font-semibold mb-4">General</h3>
@@ -21,16 +28,52 @@ if (!user) return Astro.redirect(loginUrl());
           <label class="label">Site Description</label>
           <textarea id="site-description" class="textarea" rows="2"></textarea>
         </div>
-        <div class="flex items-center gap-3">
-          <button id="save-settings-btn" class="btn-primary">Save Changes</button>
-          <span id="settings-status" class="text-sm" style="display: none;"></span>
+      </div>
+    </div>
+
+    <!-- Social settings -->
+    <div class="card">
+      <h3 class="text-sm font-semibold mb-4">Socials</h3>
+      <div class="grid md:grid-cols-2 gap-4" style="max-width: 48rem;">
+        <div>
+          <label class="label">GitHub URL</label>
+          <input type="url" id="social-github" class="input" value="" />
+        </div>
+        <div>
+          <label class="label">Instagram URL</label>
+          <input type="url" id="social-instagram" class="input" value="" />
+        </div>
+        <div>
+          <label class="label">LinkedIn URL</label>
+          <input type="url" id="social-linkedin" class="input" value="" />
+        </div>
+        <div>
+          <label class="label">Email Link</label>
+          <input type="text" id="social-email" class="input" value="" placeholder="mailto:you@example.com" />
+        </div>
+        <div>
+          <label class="label">X URL</label>
+          <input type="url" id="social-x" class="input" value="" />
+        </div>
+        <div>
+          <label class="label">Telegram URL</label>
+          <input type="url" id="social-telegram" class="input" value="" />
+        </div>
+        <div>
+          <label class="label">Mastodon URL</label>
+          <input type="url" id="social-mastodon" class="input" value="" />
+        </div>
+        <div>
+          <label class="label">Bluesky URL</label>
+          <input type="url" id="social-bluesky" class="input" value="" />
         </div>
       </div>
     </div>
 
     <!-- TOTP / Google Authenticator -->
     <div class="card">
-      <h3 class="text-sm font-semibold mb-1">Google Authenticator (TOTP)</h3>
+      <h3 class="text-sm font-semibold mb-4">Security</h3>
+      <h4 class="text-sm font-semibold mb-1">Google Authenticator (TOTP)</h4>
       <p style="font-size: 0.75rem; color: var(--color-muted-foreground); margin-bottom: 1rem;">
         Use an authenticator app as an alternative login method alongside passkeys.
       </p>
@@ -102,6 +145,14 @@ if (!user) return Astro.redirect(loginUrl());
     // ── General settings ──
     const titleInput = document.getElementById("site-title") as HTMLInputElement;
     const descInput = document.getElementById("site-description") as HTMLTextAreaElement;
+    const githubInput = document.getElementById("social-github") as HTMLInputElement;
+    const instagramInput = document.getElementById("social-instagram") as HTMLInputElement;
+    const linkedinInput = document.getElementById("social-linkedin") as HTMLInputElement;
+    const emailInput = document.getElementById("social-email") as HTMLInputElement;
+    const xInput = document.getElementById("social-x") as HTMLInputElement;
+    const telegramInput = document.getElementById("social-telegram") as HTMLInputElement;
+    const mastodonInput = document.getElementById("social-mastodon") as HTMLInputElement;
+    const blueskyInput = document.getElementById("social-bluesky") as HTMLInputElement;
     const settingsStatus = document.getElementById("settings-status")!;
 
     // Load current settings
@@ -110,16 +161,77 @@ if (!user) return Astro.redirect(loginUrl());
         const data = await gql(`query { siteSettings { siteTitle siteDescription } }`);
         titleInput.value = data.siteSettings.siteTitle;
         descInput.value = data.siteSettings.siteDescription;
-      } catch (e) {}
+      } catch (e: any) {
+        settingsStatus.textContent = e.message || "Failed to load settings.";
+        settingsStatus.style.color = "var(--color-destructive)";
+        settingsStatus.style.display = "inline";
+      }
+
+      try {
+        const socialData = await gql(`query { siteSettings { socialGithub socialInstagram socialLinkedin socialEmail socialX socialTelegram socialMastodon socialBluesky } }`);
+        const settings = socialData.siteSettings;
+        githubInput.value = settings.socialGithub || "";
+        instagramInput.value = settings.socialInstagram || "";
+        linkedinInput.value = settings.socialLinkedin || "";
+        emailInput.value = settings.socialEmail || "";
+        xInput.value = settings.socialX || "";
+        telegramInput.value = settings.socialTelegram || "";
+        mastodonInput.value = settings.socialMastodon || "";
+        blueskyInput.value = settings.socialBluesky || "";
+      } catch {}
     })();
 
     document.getElementById("save-settings-btn")?.addEventListener("click", async () => {
       try {
         const data = await gql(
-          `mutation UpdateSettings($title: String, $desc: String) {
-            updateSiteSettings(siteTitle: $title, siteDescription: $desc) { siteTitle siteDescription }
+          `mutation UpdateSettings(
+            $title: String
+            $desc: String
+            $github: String
+            $instagram: String
+            $linkedin: String
+            $email: String
+            $x: String
+            $telegram: String
+            $mastodon: String
+            $bluesky: String
+          ) {
+            updateSiteSettings(
+              siteTitle: $title
+              siteDescription: $desc
+              socialGithub: $github
+              socialInstagram: $instagram
+              socialLinkedin: $linkedin
+              socialEmail: $email
+              socialX: $x
+              socialTelegram: $telegram
+              socialMastodon: $mastodon
+              socialBluesky: $bluesky
+            ) {
+              siteTitle
+              siteDescription
+              socialGithub
+              socialInstagram
+              socialLinkedin
+              socialEmail
+              socialX
+              socialTelegram
+              socialMastodon
+              socialBluesky
+            }
           }`,
-          { title: titleInput.value, desc: descInput.value }
+          {
+            title: titleInput.value,
+            desc: descInput.value,
+            github: githubInput.value,
+            instagram: instagramInput.value,
+            linkedin: linkedinInput.value,
+            email: emailInput.value,
+            x: xInput.value,
+            telegram: telegramInput.value,
+            mastodon: mastodonInput.value,
+            bluesky: blueskyInput.value,
+          }
         );
         settingsStatus.textContent = "Saved!";
         settingsStatus.style.color = "oklch(0.5 0.15 154.449)";

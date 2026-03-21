@@ -51,6 +51,19 @@ type PostConnection {
   hasNextPage: Boolean!
 }
 
+type SiteSettings {
+  siteTitle: String!
+  siteDescription: String!
+  socialGithub: String
+  socialInstagram: String
+  socialLinkedin: String
+  socialEmail: String
+  socialX: String
+  socialTelegram: String
+  socialMastodon: String
+  socialBluesky: String
+}
+
 input CreatePostInput {
   title: String!
   slug: String!
@@ -91,6 +104,7 @@ type Query {
   post(slug: String!): Post
   categories: [Category!]!
   tags: [Tag!]!
+  siteSettings: SiteSettings!
 }
 
 type Mutation {
@@ -103,4 +117,16 @@ type Mutation {
   deleteCategory(id: String!): Boolean!
   createTag(input: CreateTagInput!): Tag!
   deleteTag(id: String!): Boolean!
+  updateSiteSettings(
+    siteTitle: String
+    siteDescription: String
+    socialGithub: String
+    socialInstagram: String
+    socialLinkedin: String
+    socialEmail: String
+    socialX: String
+    socialTelegram: String
+    socialMastodon: String
+    socialBluesky: String
+  ): SiteSettings!
 }

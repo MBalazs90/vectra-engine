@@ -10,6 +10,52 @@ use crate::services::{embedding::EmbeddingService, post_service};
 
 pub struct QueryRoot;
 
+fn load_site_settings(rows: &[crate::db::Row]) -> SiteSettings {
+    let mut title = "AstroPaper".to_string();
+    let mut description = "A minimal, responsive and SEO-friendly blog.".to_string();
+    let mut github = Some("https://github.com".to_string());
+    let mut instagram = Some("https://instagram.com".to_string());
+    let mut linkedin = Some("https://linkedin.com".to_string());
+    let mut email = Some("mailto:contact@example.com".to_string());
+    let mut x = Some("https://x.com".to_string());
+    let mut telegram = Some("https://t.me".to_string());
+    let mut mastodon = Some("https://mastodon.social".to_string());
+    let mut bluesky = Some("https://bsky.app".to_string());
+
+    for row in rows {
+        match row.get_str("key") {
+            Some("site_title") => {
+                title = row.get_string("value").unwrap_or(title);
+            }
+            Some("site_description") => {
+                description = row.get_string("value").unwrap_or(description);
+            }
+            Some("social_github") => github = row.get_string("value"),
+            Some("social_instagram") => instagram = row.get_string("value"),
+            Some("social_linkedin") => linkedin = row.get_string("value"),
+            Some("social_email") => email = row.get_string("value"),
+            Some("social_x") => x = row.get_string("value"),
+            Some("social_telegram") => telegram = row.get_string("value"),
+            Some("social_mastodon") => mastodon = row.get_string("value"),
+            Some("social_bluesky") => bluesky = row.get_string("value"),
+            _ => {}
+        }
+    }
+
+    SiteSettings {
+        site_title: title,
+        site_description: description,
+        social_github: github,
+        social_instagram: instagram,
+        social_linkedin: linkedin,
+        social_email: email,
+        social_x: x,
+        social_telegram: telegram,
+        social_mastodon: mastodon,
+        social_bluesky: bluesky,
+    }
+}
+
 #[derive(SimpleObject)]
 pub struct SearchResultItem {
     pub post: Post,
@@ -129,23 +175,7 @@ impl QueryRoot {
         let rows = db
             .query("SELECT key, value FROM site_settings", vec![])
             .await?;
-        let mut title = "AstroPaper".to_string();
-        let mut description = "A minimal, responsive and SEO-friendly blog.".to_string();
-        for row in &rows {
-            match row.get_str("key") {
-                Some("site_title") => {
-                    title = row.get_string("value").unwrap_or(title);
-                }
-                Some("site_description") => {
-                    description = row.get_string("value").unwrap_or(description);
-                }
-                _ => {}
-            }
-        }
-        Ok(SiteSettings {
-            site_title: title,
-            site_description: description,
-        })
+        Ok(load_site_settings(&rows))
     }
 
     /// Get the currently authenticated user, or null.

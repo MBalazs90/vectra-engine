@@ -11,6 +11,83 @@ use crate::services::{ai_metadata::AiMetadataService, embedding::EmbeddingServic
 
 use auth::AuthMutation;
 
+fn normalize_setting(value: &Option<String>) -> Option<String> {
+    value.as_ref().map(|v| v.trim().to_string()).and_then(|v| {
+        if v.is_empty() { None } else { Some(v) }
+    })
+}
+
+async fn upsert_site_setting(
+    db: &DynDb,
+    key: &str,
+    value: Option<String>,
+) -> anyhow::Result<()> {
+    match value {
+        Some(value) => {
+            db.execute(
+                "INSERT INTO site_settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
+                vec![
+                    crate::db::DbValue::Text(key.to_string()),
+                    crate::db::DbValue::Text(value),
+                ],
+            )
+            .await?;
+        }
+        None => {
+            db.execute(
+                "DELETE FROM site_settings WHERE key = ?1",
+                vec![crate::db::DbValue::Text(key.to_string())],
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+fn load_site_settings(rows: &[crate::db::Row]) -> SiteSettings {
+    let mut title = "AstroPaper".to_string();
+    let mut description = "A minimal, responsive and SEO-friendly blog.".to_string();
+    let mut github = Some("https://github.com".to_string());
+    let mut instagram = Some("https://instagram.com".to_string());
+    let mut linkedin = Some("https://linkedin.com".to_string());
+    let mut email = Some("mailto:contact@example.com".to_string());
+    let mut x = Some("https://x.com".to_string());
+    let mut telegram = Some("https://t.me".to_string());
+    let mut mastodon = Some("https://mastodon.social".to_string());
+    let mut bluesky = Some("https://bsky.app".to_string());
+
+    for row in rows {
+        match row.get_str("key") {
+            Some("site_title") => title = row.get_string("value").unwrap_or(title),
+            Some("site_description") => {
+                description = row.get_string("value").unwrap_or(description)
+            }
+            Some("social_github") => github = row.get_string("value"),
+            Some("social_instagram") => instagram = row.get_string("value"),
+            Some("social_linkedin") => linkedin = row.get_string("value"),
+            Some("social_email") => email = row.get_string("value"),
+            Some("social_x") => x = row.get_string("value"),
+            Some("social_telegram") => telegram = row.get_string("value"),
+            Some("social_mastodon") => mastodon = row.get_string("value"),
+            Some("social_bluesky") => bluesky = row.get_string("value"),
+            _ => {}
+        }
+    }
+
+    SiteSettings {
+        site_title: title,
+        site_description: description,
+        social_github: github,
+        social_instagram: instagram,
+        social_linkedin: linkedin,
+        social_email: email,
+        social_x: x,
+        social_telegram: telegram,
+        social_mastodon: mastodon,
+        social_bluesky: bluesky,
+    }
+}
+
 #[derive(MergedObject, Default)]
 pub struct MutationRoot(PostMutation, AuthMutation, SettingsMutation);
 
@@ -290,6 +367,14 @@ impl SettingsMutation {
         ctx: &Context<'_>,
         site_title: Option<String>,
         site_description: Option<String>,
+        social_github: Option<String>,
+        social_instagram: Option<String>,
+        social_linkedin: Option<String>,
+        social_email: Option<String>,
+        social_x: Option<String>,
+        social_telegram: Option<String>,
+        social_mastodon: Option<String>,
+        social_bluesky: Option<String>,
     ) -> Result<SiteSettings> {
         require_auth(ctx)?;
         let db = ctx.data::<DynDb>()?;
@@ -307,26 +392,24 @@ impl SettingsMutation {
             ).await?;
         }
 
+        upsert_site_setting(db, "social_github", normalize_setting(&social_github)).await?;
+        upsert_site_setting(
+            db,
+            "social_instagram",
+            normalize_setting(&social_instagram),
+        )
+        .await?;
+        upsert_site_setting(db, "social_linkedin", normalize_setting(&social_linkedin)).await?;
+        upsert_site_setting(db, "social_email", normalize_setting(&social_email)).await?;
+        upsert_site_setting(db, "social_x", normalize_setting(&social_x)).await?;
+        upsert_site_setting(db, "social_telegram", normalize_setting(&social_telegram)).await?;
+        upsert_site_setting(db, "social_mastodon", normalize_setting(&social_mastodon)).await?;
+        upsert_site_setting(db, "social_bluesky", normalize_setting(&social_bluesky)).await?;
+
         // Return updated settings
         let rows = db
             .query("SELECT key, value FROM site_settings", vec![])
             .await?;
-        let mut title = "AstroPaper".to_string();
-        let mut description = "A minimal, responsive and SEO-friendly blog.".to_string();
-        for row in &rows {
-            match row.get_str("key") {
-                Some("site_title") => {
-                    title = row.get_string("value").unwrap_or(title);
-                }
-                Some("site_description") => {
-                    description = row.get_string("value").unwrap_or(description);
-                }
-                _ => {}
-            }
-        }
-        Ok(SiteSettings {
-            site_title: title,
-            site_description: description,
-        })
+        Ok(load_site_settings(&rows))
     }
 }

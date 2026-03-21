@@ -220,6 +220,50 @@ pub async fn get_post_by_id(db: &DynDb, id: &str) -> anyhow::Result<Option<Post>
     }
 }
 
+pub async fn post_slug_taken(
+    db: &DynDb,
+    slug: &str,
+    exclude_post_id: Option<&str>,
+) -> anyhow::Result<bool> {
+    let rows = if let Some(exclude_post_id) = exclude_post_id {
+        db.query(
+            "SELECT id FROM posts WHERE slug = ?1 AND id != ?2 LIMIT 1",
+            vec![
+                DbValue::Text(slug.to_string()),
+                DbValue::Text(exclude_post_id.to_string()),
+            ],
+        )
+        .await?
+    } else {
+        db.query(
+            "SELECT id FROM posts WHERE slug = ?1 LIMIT 1",
+            vec![DbValue::Text(slug.to_string())],
+        )
+        .await?
+    };
+
+    Ok(!rows.is_empty())
+}
+
+pub async fn suggest_available_post_slug(
+    db: &DynDb,
+    base_slug: &str,
+    exclude_post_id: Option<&str>,
+) -> anyhow::Result<String> {
+    if !post_slug_taken(db, base_slug, exclude_post_id).await? {
+        return Ok(base_slug.to_string());
+    }
+
+    let mut suffix = 2;
+    loop {
+        let candidate = format!("{base_slug}-{suffix}");
+        if !post_slug_taken(db, &candidate, exclude_post_id).await? {
+            return Ok(candidate);
+        }
+        suffix += 1;
+    }
+}
+
 pub async fn create_post(
     db: &DynDb,
     input: CreatePostInput,

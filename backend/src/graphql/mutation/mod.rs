@@ -194,6 +194,15 @@ impl PostMutation {
             return Err("Content too large (max 2MB)".into());
         }
         let db = ctx.data::<DynDb>()?;
+        if post_service::post_slug_taken(db, &input.slug, None).await? {
+            let suggestion =
+                post_service::suggest_available_post_slug(db, &input.slug, None).await?;
+            return Err(format!(
+                "Slug '{}' already exists. Try '{}'.",
+                input.slug, suggestion
+            )
+            .into());
+        }
         let post = post_service::create_post(db, input, &user.user_id).await?;
 
         spawn_embedding_sync(
@@ -229,6 +238,12 @@ impl PostMutation {
             return Err("Content too large (max 2MB)".into());
         }
         let db = ctx.data::<DynDb>()?;
+        if let Some(ref slug) = input.slug
+            && post_service::post_slug_taken(db, slug, Some(&id)).await?
+        {
+            let suggestion = post_service::suggest_available_post_slug(db, slug, Some(&id)).await?;
+            return Err(format!("Slug '{}' already exists. Try '{}'.", slug, suggestion).into());
+        }
         let post = post_service::update_post(db, &id, input).await?;
 
         spawn_embedding_sync(

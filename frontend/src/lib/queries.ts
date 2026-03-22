@@ -247,6 +247,16 @@ export const SAVE_POST_REVISION_MUTATION = `
   }
 `;
 
+export const RESTORE_POST_REVISION_MUTATION = `
+  mutation RestorePostRevision($postId: String!, $revisionId: String!) {
+    restorePostRevision(postId: $postId, revisionId: $revisionId) {
+      id
+      status
+      updatedAt
+    }
+  }
+`;
+
 export const UNPUBLISH_POST_MUTATION = `
   mutation UnpublishPost($id: String!) {
     unpublishPost(id: $id) {

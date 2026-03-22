@@ -372,6 +372,34 @@ impl PostMutation {
         .await?)
     }
 
+    /// Restore a post from a saved revision.
+    async fn restore_post_revision(
+        &self,
+        ctx: &Context<'_>,
+        post_id: String,
+        revision_id: String,
+    ) -> Result<Post> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+        let post = post_service::restore_post_revision(db, &post_id, &revision_id).await?;
+
+        spawn_embedding_sync(
+            ctx,
+            db,
+            post.id.clone(),
+            post.title.clone(),
+            post.slug.clone(),
+            post.content_markdown.clone(),
+            post.status.as_str().to_string(),
+        );
+
+        if post.status == PostStatus::Published {
+            spawn_ai_metadata(ctx, db, &post);
+        }
+
+        Ok(post)
+    }
+
     /// Publish multiple posts (requires authentication).
     async fn bulk_publish_posts(
         &self,

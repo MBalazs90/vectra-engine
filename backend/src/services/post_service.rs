@@ -197,6 +197,29 @@ async fn get_post_revision_by_id(
     Ok(rows.first().map(row_to_post_revision))
 }
 
+fn revision_to_update_input(revision: &PostRevision) -> UpdatePostInput {
+    UpdatePostInput {
+        title: Some(revision.title.clone()),
+        slug: Some(revision.slug.clone()),
+        content_markdown: Some(revision.content_markdown.clone()),
+        excerpt: Some(revision.excerpt.clone()),
+        category_id: revision.category_id.clone(),
+        tag_ids: Some(revision.tag_ids.clone()),
+        seo_checklist: revision
+            .seo_checklist
+            .as_ref()
+            .map(|checklist| SeoChecklistInput {
+                intent_covered: checklist.intent_covered,
+                original_insight: checklist.original_insight,
+                firsthand_experience: checklist.firsthand_experience,
+                evidence_and_sources: checklist.evidence_and_sources,
+                clear_title_and_description: checklist.clear_title_and_description,
+                internal_links_added: checklist.internal_links_added,
+                notes: checklist.notes.clone(),
+            }),
+    }
+}
+
 async fn persist_post_revision(
     db: &DynDb,
     post_id: &str,
@@ -582,6 +605,22 @@ pub async fn save_post_revision(
     };
 
     persist_post_revision(db, id, &snapshot, existing.status, kind).await
+}
+
+pub async fn restore_post_revision(
+    db: &DynDb,
+    post_id: &str,
+    revision_id: &str,
+) -> anyhow::Result<Post> {
+    let revision = get_post_revision_by_id(db, revision_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Revision not found"))?;
+
+    if revision.post_id != post_id {
+        return Err(anyhow::anyhow!("Revision does not belong to this post"));
+    }
+
+    update_post(db, post_id, revision_to_update_input(&revision)).await
 }
 
 pub async fn post_slug_taken(

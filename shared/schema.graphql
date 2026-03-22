@@ -233,6 +233,7 @@ type Mutation {
   publishPost(id: String!): Post!
   schedulePost(id: String!, publishAt: String!): Post!
   savePostRevision(id: String!, input: UpdatePostInput!, kind: PostRevisionKind = AUTOSAVE): PostRevision!
+  restorePostRevision(postId: String!, revisionId: String!): Post!
   unpublishPost(id: String!): Post!
   bulkPublishPosts(ids: [String!]!): BulkMutationResult!
   bulkUnpublishPosts(ids: [String!]!): BulkMutationResult!

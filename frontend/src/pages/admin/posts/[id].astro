@@ -53,6 +53,8 @@ try {
 if (!post) return Astro.redirect("/admin/posts");
 
 const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
+const latestAutosaveId = revisions.find((revision: any) => revision.kind === "AUTOSAVE")?.id || "";
+const latestManualId = revisions.find((revision: any) => revision.kind === "MANUAL")?.id || "";
 
 function toLocalDateTimeInput(value?: string | null) {
   if (!value) return "";
@@ -191,7 +193,7 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
           <div>
             <h3 class="text-sm font-semibold mb-1">Revisions</h3>
             <p style="margin:0; font-size:0.75rem; color:var(--color-muted-foreground);">
-              Published posts autosave into server-side revisions instead of changing the live page.
+              Compare snapshots before restoring anything. Published posts autosave into server-side revisions instead of changing the live page.
             </p>
           </div>
           <span class="badge">{revisions.length}</span>
@@ -202,7 +204,44 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
             No revisions yet.
           </p>
         ) : (
-          <div style="display:grid; gap:0.625rem; margin-top:0.875rem;">
+          <>
+            <div class="revision-compare-panel" style="display:grid; gap:0.75rem; margin-top:0.875rem; padding:0.875rem; border:1px solid var(--color-border); border-radius:var(--radius); background:var(--color-muted);">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:0.8125rem; font-weight:600;">Compare Revisions</div>
+                  <div style="font-size:0.75rem; color:var(--color-muted-foreground);">Choose any two sources to inspect field and content differences.</div>
+                </div>
+                <button type="button" id="swap-compare-btn" class="btn-ghost" style="min-height:auto; padding:0.35rem 0.6rem;">Swap</button>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0.75rem;">
+                <div>
+                  <label for="compare-left" class="label">Base</label>
+                  <select id="compare-left" class="input revision-compare-select">
+                    <option value="current">Current editor state</option>
+                    {revisions.map((revision: any) => (
+                      <option value={revision.id}>
+                        {revision.kind === "AUTOSAVE" ? "Autosave" : "Manual"} · {revision.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label for="compare-right" class="label">Compare To</label>
+                  <select id="compare-right" class="input revision-compare-select">
+                    <option value="current">Current editor state</option>
+                    {revisions.map((revision: any) => (
+                      <option value={revision.id} selected={revision.id === revisions[0]?.id}>
+                        {revision.kind === "AUTOSAVE" ? "Autosave" : "Manual"} · {revision.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div id="revision-compare-summary" style="display:grid; gap:0.5rem;"></div>
+              <div id="revision-content-diff" style="display:grid; gap:0.5rem;"></div>
+            </div>
+
+            <div style="display:grid; gap:0.625rem; margin-top:0.875rem;">
             {revisions.map((revision: any) => (
               <div style="border:1px solid var(--color-border); border-radius:var(--radius); padding:0.75rem;">
                 <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem;">
@@ -211,19 +250,49 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
                     <div style="font-size:0.75rem; color:var(--color-muted-foreground); margin-top:0.25rem;">
                       {revision.kind === "AUTOSAVE" ? "Autosave" : "Manual"} • {formatDate(revision.createdAt)}
                     </div>
+                    <div style="display:flex; gap:0.375rem; flex-wrap:wrap; margin-top:0.5rem;">
+                      <span class:list={["badge", revision.kind === "AUTOSAVE" ? "badge-warning" : "badge-success"]}>
+                        {revision.kind === "AUTOSAVE" ? "Autosave" : "Manual"}
+                      </span>
+                      {revision.id === latestAutosaveId && (
+                        <span class="badge badge-warning">Latest Autosave</span>
+                      )}
+                      {revision.id === latestManualId && (
+                        <span class="badge badge-success">Latest Manual</span>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    class="btn-secondary load-revision-btn"
-                    style="min-height:auto; padding:0.35rem 0.6rem;"
-                    data-revision-id={revision.id}
-                  >
-                    Load
-                  </button>
+                  <div style="display:flex; gap:0.5rem; flex-wrap:wrap; justify-content:flex-end;">
+                    <button
+                      type="button"
+                      class="btn-secondary compare-revision-btn"
+                      style="min-height:auto; padding:0.35rem 0.6rem;"
+                      data-revision-id={revision.id}
+                    >
+                      Compare
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-secondary load-revision-btn"
+                      style="min-height:auto; padding:0.35rem 0.6rem;"
+                      data-revision-id={revision.id}
+                    >
+                      Load
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-secondary restore-revision-btn"
+                      style="min-height:auto; padding:0.35rem 0.6rem;"
+                      data-revision-id={revision.id}
+                    >
+                      Restore
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>
@@ -236,12 +305,26 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
     allTagsData: tags.map(t => ({ id: t.id, name: t.name, slug: t.slug })),
     initialTagsData: (post.tags || []).map((t: any) => ({ id: t.id, name: t.name })),
     initialPostStatus: post.status,
+    initialPostSnapshot: {
+      id: "current",
+      label: "Current editor state",
+      title: post.title,
+      slug: post.slug,
+      excerpt: post.excerpt,
+      categoryId: post.category?.id || "",
+      tagIds: (post.tags || []).map((t: any) => t.id),
+      contentMarkdown: post.contentMarkdown,
+      seoChecklist: post.seoChecklist || null,
+      kind: "CURRENT",
+      createdAt: post.updatedAt,
+    },
     revisionData: revisions,
   }}>
     window.__initialMarkdown = initialMarkdown;
     window.__allTags = allTagsData;
     window.__initialTags = initialTagsData;
     window.__initialPostStatus = initialPostStatus;
+    window.__initialPostSnapshot = initialPostSnapshot;
     window.__postRevisions = revisionData;
   </script>
 
@@ -254,6 +337,7 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
     const postId = (document.getElementById("post-id") as HTMLInputElement).value;
     const currentStatus = (window as any).__initialPostStatus || "DRAFT";
     const serverRevisions: any[] = (window as any).__postRevisions || [];
+    const initialPostSnapshot: any = (window as any).__initialPostSnapshot || null;
 
     // Upload helper
     async function uploadImage(file: File): Promise<string> {
@@ -540,15 +624,193 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
 
     function collectPostState() {
       return {
+        id: "current",
+        label: "Current editor state",
         title: (document.getElementById("title") as HTMLInputElement).value,
         slug: (document.getElementById("slug") as HTMLInputElement).value,
         excerpt: (document.getElementById("excerpt") as HTMLTextAreaElement).value,
         categoryId: (document.getElementById("category") as HTMLSelectElement).value || "",
         publishAt: (document.getElementById("publish-at") as HTMLInputElement).value,
         contentMarkdown: crepe.getMarkdown(),
+        tagIds: getSelectedTagIds(),
         selectedTags: selectedTags.map((tag) => ({ id: tag.id, name: tag.name })),
         seoChecklist: getSeoChecklist(),
+        kind: "CURRENT",
+        createdAt: new Date().toISOString(),
       };
+    }
+
+    function getRevisionSource(sourceId: string) {
+      if (sourceId === "current") {
+        const state = collectPostState();
+        return {
+          ...state,
+          tagIds: state.tagIds || [],
+        };
+      }
+      return serverRevisions.find((revision) => revision.id === sourceId) || null;
+    }
+
+    function escapeHtml(value: string) {
+      return value
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+    }
+
+    function buildRevisionLabel(source: any) {
+      if (!source) return "Unknown";
+      if (source.id === "current") return "Current editor state";
+      return `${source.kind === "AUTOSAVE" ? "Autosave" : "Manual"} · ${source.title}`;
+    }
+
+    function serializeChecklist(checklist: any) {
+      if (!checklist) return [];
+      return [
+        checklist.intentCovered ? "Intent covered" : null,
+        checklist.originalInsight ? "Original insight" : null,
+        checklist.firsthandExperience ? "First-hand experience" : null,
+        checklist.evidenceAndSources ? "Evidence added" : null,
+        checklist.clearTitleAndDescription ? "Clear title/description" : null,
+        checklist.internalLinksAdded ? "Internal links added" : null,
+      ].filter(Boolean);
+    }
+
+    function diffLines(leftText: string, rightText: string) {
+      const left = leftText.split("\n");
+      const right = rightText.split("\n");
+      if (left.length + right.length > 600) {
+        return null;
+      }
+
+      const dp = Array.from({ length: left.length + 1 }, () => Array(right.length + 1).fill(0));
+      for (let i = left.length - 1; i >= 0; i -= 1) {
+        for (let j = right.length - 1; j >= 0; j -= 1) {
+          dp[i][j] = left[i] === right[j]
+            ? dp[i + 1][j + 1] + 1
+            : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+
+      const rows: { type: "same" | "removed" | "added"; left?: string; right?: string }[] = [];
+      let i = 0;
+      let j = 0;
+      while (i < left.length && j < right.length) {
+        if (left[i] === right[j]) {
+          rows.push({ type: "same", left: left[i], right: right[j] });
+          i += 1;
+          j += 1;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          rows.push({ type: "removed", left: left[i] });
+          i += 1;
+        } else {
+          rows.push({ type: "added", right: right[j] });
+          j += 1;
+        }
+      }
+      while (i < left.length) {
+        rows.push({ type: "removed", left: left[i] });
+        i += 1;
+      }
+      while (j < right.length) {
+        rows.push({ type: "added", right: right[j] });
+        j += 1;
+      }
+      return rows;
+    }
+
+    function renderCompareView() {
+      const leftId = (document.getElementById("compare-left") as HTMLSelectElement | null)?.value || "current";
+      const rightId = (document.getElementById("compare-right") as HTMLSelectElement | null)?.value || "current";
+      const summary = document.getElementById("revision-compare-summary");
+      const content = document.getElementById("revision-content-diff");
+      if (!summary || !content) return;
+
+      const left = getRevisionSource(leftId);
+      const right = getRevisionSource(rightId);
+      if (!left || !right) {
+        summary.innerHTML = "";
+        content.innerHTML = "";
+        return;
+      }
+
+      const fieldDiffs = [
+        { label: "Title", left: left.title || "", right: right.title || "" },
+        { label: "Slug", left: left.slug || "", right: right.slug || "" },
+        { label: "Excerpt", left: left.excerpt || "", right: right.excerpt || "" },
+        { label: "Category", left: left.categoryId || "—", right: right.categoryId || "—" },
+        { label: "Tags", left: (left.tagIds || []).join(", ") || "—", right: (right.tagIds || []).join(", ") || "—" },
+        {
+          label: "SEO Checklist",
+          left: serializeChecklist(left.seoChecklist).join(", ") || "—",
+          right: serializeChecklist(right.seoChecklist).join(", ") || "—",
+        },
+      ].filter((item) => item.left !== item.right);
+
+      summary.innerHTML = `
+        <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:0.8125rem; font-weight:600;">${escapeHtml(buildRevisionLabel(left))}</div>
+            <div style="font-size:0.75rem; color:var(--color-muted-foreground);">Base</div>
+          </div>
+          <div style="font-size:0.8125rem; color:var(--color-muted-foreground);">vs</div>
+          <div style="text-align:right;">
+            <div style="font-size:0.8125rem; font-weight:600;">${escapeHtml(buildRevisionLabel(right))}</div>
+            <div style="font-size:0.75rem; color:var(--color-muted-foreground);">Compare To</div>
+          </div>
+        </div>
+        ${
+          fieldDiffs.length
+            ? `<div style="display:grid; gap:0.5rem;">${fieldDiffs
+                .map(
+                  (item) => `
+                    <div style="display:grid; grid-template-columns:9rem 1fr 1fr; gap:0.75rem; font-size:0.75rem; align-items:start;">
+                      <strong>${escapeHtml(item.label)}</strong>
+                      <div style="padding:0.5rem; border:1px solid var(--color-border); border-radius:0.5rem; background:var(--color-card);">${escapeHtml(item.left)}</div>
+                      <div style="padding:0.5rem; border:1px solid var(--color-border); border-radius:0.5rem; background:var(--color-card);">${escapeHtml(item.right)}</div>
+                    </div>
+                  `,
+                )
+                .join("")}</div>`
+            : `<div style="font-size:0.75rem; color:var(--color-muted-foreground);">No metadata differences between these selections.</div>`
+        }
+      `;
+
+      const lineDiff = diffLines(left.contentMarkdown || "", right.contentMarkdown || "");
+      if (!lineDiff) {
+        content.innerHTML = `
+          <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0.75rem;">
+            <div style="border:1px solid var(--color-border); border-radius:0.5rem; overflow:hidden;">
+              <div style="padding:0.5rem 0.75rem; border-bottom:1px solid var(--color-border); font-size:0.75rem; font-weight:600;">${escapeHtml(buildRevisionLabel(left))}</div>
+              <pre style="margin:0; padding:0.75rem; font-size:0.75rem; line-height:1.6; white-space:pre-wrap; overflow:auto;">${escapeHtml(left.contentMarkdown || "")}</pre>
+            </div>
+            <div style="border:1px solid var(--color-border); border-radius:0.5rem; overflow:hidden;">
+              <div style="padding:0.5rem 0.75rem; border-bottom:1px solid var(--color-border); font-size:0.75rem; font-weight:600;">${escapeHtml(buildRevisionLabel(right))}</div>
+              <pre style="margin:0; padding:0.75rem; font-size:0.75rem; line-height:1.6; white-space:pre-wrap; overflow:auto;">${escapeHtml(right.contentMarkdown || "")}</pre>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      content.innerHTML = `
+        <div style="border:1px solid var(--color-border); border-radius:0.5rem; overflow:hidden;">
+          <div style="padding:0.5rem 0.75rem; border-bottom:1px solid var(--color-border); font-size:0.75rem; font-weight:600;">Markdown Diff</div>
+          <div style="max-height:22rem; overflow:auto; font-family:var(--font-mono); font-size:0.75rem; line-height:1.5;">
+            ${lineDiff
+              .map((row) => {
+                if (row.type === "same") {
+                  return `<div style="padding:0.125rem 0.75rem; color:var(--color-muted-foreground);"> ${escapeHtml(row.left || "")}</div>`;
+                }
+                if (row.type === "removed") {
+                  return `<div style="padding:0.125rem 0.75rem; background:color-mix(in oklab, var(--color-destructive) 12%, transparent); color:var(--color-foreground);">- ${escapeHtml(row.left || "")}</div>`;
+                }
+                return `<div style="padding:0.125rem 0.75rem; background:color-mix(in oklab, oklch(0.5 0.15 154.449) 14%, transparent); color:var(--color-foreground);">+ ${escapeHtml(row.right || "")}</div>`;
+              })
+              .join("")}
+          </div>
+        </div>
+      `;
     }
 
     function saveLocalBackup() {
@@ -737,6 +999,58 @@ const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(p
         applyRevisionState(revision);
       });
     });
+
+    document.querySelectorAll(".compare-revision-btn").forEach((button) => {
+      button.addEventListener("click", () => {
+        const revisionId = (button as HTMLElement).dataset.revisionId;
+        const compareRight = document.getElementById("compare-right") as HTMLSelectElement | null;
+        if (compareRight && revisionId) {
+          compareRight.value = revisionId;
+          renderCompareView();
+          document.querySelector(".revision-compare-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    });
+
+    document.querySelectorAll(".restore-revision-btn").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const revisionId = (button as HTMLElement).dataset.revisionId;
+        if (!revisionId) return;
+        if (!confirm("Restore this revision to the post? The current version will be preserved as a revision first.")) {
+          return;
+        }
+        const status = document.getElementById("form-status")!;
+        try {
+          await runMutation(
+            `mutation RestorePostRevision($postId: String!, $revisionId: String!) {
+              restorePostRevision(postId: $postId, revisionId: $revisionId) { id }
+            }`,
+            { postId, revisionId },
+          );
+          dirty = false;
+          localStorage.removeItem(LOCAL_BACKUP_KEY);
+          window.location.reload();
+        } catch (err: any) {
+          status.textContent = `Error: ${err.message}`;
+          status.style.color = "var(--color-destructive)";
+          status.style.display = "block";
+        }
+      });
+    });
+
+    document.getElementById("compare-left")?.addEventListener("change", renderCompareView);
+    document.getElementById("compare-right")?.addEventListener("change", renderCompareView);
+    document.getElementById("swap-compare-btn")?.addEventListener("click", () => {
+      const left = document.getElementById("compare-left") as HTMLSelectElement | null;
+      const right = document.getElementById("compare-right") as HTMLSelectElement | null;
+      if (!left || !right) return;
+      const next = left.value;
+      left.value = right.value;
+      right.value = next;
+      renderCompareView();
+    });
+
+    renderCompareView();
 
     window.addEventListener("beforeunload", (event) => {
       if (!dirty || isSaving) return;

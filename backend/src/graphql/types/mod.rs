@@ -104,6 +104,43 @@ pub struct TagSuggestion {
 }
 
 #[derive(Debug, Clone, SimpleObject)]
+pub struct AdminDashboardCounts {
+    pub total_posts: i64,
+    pub published_posts: i64,
+    pub draft_posts: i64,
+    pub categories: i64,
+    pub tags: i64,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct AdminTrafficSnapshot {
+    pub total_views: i64,
+    pub unique_visitors: i64,
+    pub avg_read_time: f64,
+    pub top_page_path: Option<String>,
+    pub top_page_views: i64,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct AdminSiteHealth {
+    pub semantic_search_enabled: bool,
+    pub ai_metadata_enabled: bool,
+    pub indexed_posts: i64,
+    pub backend_version: String,
+    pub deployment_version: String,
+    pub environment: String,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct AdminDashboard {
+    pub counts: AdminDashboardCounts,
+    pub recent_drafts: Vec<Post>,
+    pub recent_published: Vec<Post>,
+    pub traffic: AdminTrafficSnapshot,
+    pub health: AdminSiteHealth,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
 pub struct PostConnection {
     pub nodes: Vec<Post>,
     pub total_count: i64,

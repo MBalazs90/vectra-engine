@@ -134,6 +134,13 @@ pub struct WebVitalStat {
     pub poor_count: i64,
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct TrafficSummary {
+    pub total_views: i64,
+    pub unique_visitors: i64,
+    pub avg_read_time: f64,
+}
+
 /// Get daily stats for the last N days.
 pub async fn daily_stats(db: &DynDb, days: i64) -> anyhow::Result<Vec<DailyStat>> {
     let rows = db
@@ -213,6 +220,34 @@ pub async fn top_pages(db: &DynDb, days: i64) -> anyhow::Result<Vec<PageStat>> {
             },
         })
         .collect())
+}
+
+/// Get summary traffic metrics for the last N days.
+pub async fn traffic_summary(db: &DynDb, days: i64) -> anyhow::Result<TrafficSummary> {
+    let rows = db
+        .query(
+            "SELECT
+                COUNT(*) as total_views,
+                COUNT(DISTINCT visitor_hash) as unique_visitors,
+                ROUND(AVG(CASE WHEN read_time_seconds > 0 THEN read_time_seconds ELSE NULL END), 1) as avg_rt
+             FROM page_views
+             WHERE created_at >= datetime('now', ?1)",
+            vec![DbValue::Text(format!("-{days} days"))],
+        )
+        .await?;
+
+    let row = rows.first();
+    Ok(TrafficSummary {
+        total_views: row.and_then(|r| r.get_i64("total_views")).unwrap_or(0),
+        unique_visitors: row.and_then(|r| r.get_i64("unique_visitors")).unwrap_or(0),
+        avg_read_time: row
+            .and_then(|r| match r.get("avg_rt") {
+                Some(crate::db::DbValue::Real(f)) => Some(*f),
+                Some(crate::db::DbValue::Integer(n)) => Some(*n as f64),
+                _ => None,
+            })
+            .unwrap_or(0.0),
+    })
 }
 
 /// Get aggregated field Web Vitals for the last N days.

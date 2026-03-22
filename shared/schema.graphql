@@ -36,6 +36,39 @@ type TagSuggestion {
   existing: Boolean!
 }
 
+type AdminDashboardCounts {
+  totalPosts: Int!
+  publishedPosts: Int!
+  draftPosts: Int!
+  categories: Int!
+  tags: Int!
+}
+
+type AdminTrafficSnapshot {
+  totalViews: Int!
+  uniqueVisitors: Int!
+  avgReadTime: Float!
+  topPagePath: String
+  topPageViews: Int!
+}
+
+type AdminSiteHealth {
+  semanticSearchEnabled: Boolean!
+  aiMetadataEnabled: Boolean!
+  indexedPosts: Int!
+  backendVersion: String!
+  deploymentVersion: String!
+  environment: String!
+}
+
+type AdminDashboard {
+  counts: AdminDashboardCounts!
+  recentDrafts: [Post!]!
+  recentPublished: [Post!]!
+  traffic: AdminTrafficSnapshot!
+  health: AdminSiteHealth!
+}
+
 type Post {
   id: String!
   title: String!
@@ -139,6 +172,7 @@ type Query {
   postById(id: String!): Post
   categories: [Category!]!
   tags: [Tag!]!
+  adminDashboard(trafficDays: Int = 7): AdminDashboard!
   suggestTags(
     title: String!
     excerpt: String

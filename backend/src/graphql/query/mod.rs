@@ -6,7 +6,9 @@ use crate::auth::middleware::require_auth;
 use crate::auth::session::AuthUser;
 use crate::db::DynDb;
 use crate::graphql::types::*;
-use crate::services::{ai_metadata::AiMetadataService, embedding::EmbeddingService, post_service};
+use crate::services::{
+    ai_metadata::AiMetadataService, analytics, embedding::EmbeddingService, post_service,
+};
 
 pub struct QueryRoot;
 
@@ -110,6 +112,73 @@ impl QueryRoot {
     async fn tags(&self, ctx: &Context<'_>) -> Result<Vec<Tag>> {
         let db = ctx.data::<DynDb>()?;
         Ok(post_service::list_tags(db).await?)
+    }
+
+    /// Admin dashboard snapshot (requires authentication).
+    async fn admin_dashboard(
+        &self,
+        ctx: &Context<'_>,
+        #[graphql(default = 7)] traffic_days: i32,
+    ) -> Result<AdminDashboard> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+
+        let total_posts = post_service::list_posts(db, None, None, None, 1, 0).await?;
+        let published_posts =
+            post_service::list_posts(db, Some(PostStatus::Published), None, None, 1, 0).await?;
+        let draft_posts =
+            post_service::list_posts(db, Some(PostStatus::Draft), None, None, 1, 0).await?;
+        let recent_drafts =
+            post_service::list_posts(db, Some(PostStatus::Draft), None, None, 5, 0).await?;
+        let recent_published =
+            post_service::list_posts(db, Some(PostStatus::Published), None, None, 5, 0).await?;
+        let categories = post_service::list_categories(db).await?;
+        let tags = post_service::list_tags(db).await?;
+
+        let days = (traffic_days as i64).clamp(1, 365);
+        let traffic_summary = analytics::traffic_summary(db, days).await?;
+        let top_pages = analytics::top_pages(db, days).await?;
+        let top_page = top_pages.first();
+
+        let indexed_posts = db
+            .query("SELECT COUNT(*) as cnt FROM embedding_sync", vec![])
+            .await?
+            .first()
+            .and_then(|row| row.get_i64("cnt"))
+            .unwrap_or(0);
+
+        let backend_version = env!("CARGO_PKG_VERSION").to_string();
+        let deployment_version = std::env::var("APP_VERSION")
+            .or_else(|_| std::env::var("GIT_SHA"))
+            .unwrap_or_else(|_| backend_version.clone());
+        let environment = std::env::var("APP_ENV").unwrap_or_else(|_| "default".to_string());
+
+        Ok(AdminDashboard {
+            counts: AdminDashboardCounts {
+                total_posts: total_posts.total_count,
+                published_posts: published_posts.total_count,
+                draft_posts: draft_posts.total_count,
+                categories: categories.len() as i64,
+                tags: tags.len() as i64,
+            },
+            recent_drafts: recent_drafts.nodes,
+            recent_published: recent_published.nodes,
+            traffic: AdminTrafficSnapshot {
+                total_views: traffic_summary.total_views,
+                unique_visitors: traffic_summary.unique_visitors,
+                avg_read_time: traffic_summary.avg_read_time,
+                top_page_path: top_page.map(|page| page.page_path.clone()),
+                top_page_views: top_page.map(|page| page.views).unwrap_or(0),
+            },
+            health: AdminSiteHealth {
+                semantic_search_enabled: ctx.data_opt::<Arc<EmbeddingService>>().is_some(),
+                ai_metadata_enabled: ctx.data_opt::<Arc<AiMetadataService>>().is_some(),
+                indexed_posts,
+                backend_version,
+                deployment_version,
+                environment,
+            },
+        })
     }
 
     /// Suggest SEO-friendly tags for an article draft (requires authentication).

@@ -97,6 +97,51 @@ export const TAGS_QUERY = `
   }
 `;
 
+export const ADMIN_DASHBOARD_QUERY = `
+  query AdminDashboard($trafficDays: Int) {
+    adminDashboard(trafficDays: $trafficDays) {
+      counts {
+        totalPosts
+        publishedPosts
+        draftPosts
+        categories
+        tags
+      }
+      recentDrafts {
+        id
+        title
+        slug
+        excerpt
+        createdAt
+        updatedAt
+      }
+      recentPublished {
+        id
+        title
+        slug
+        excerpt
+        publishedAt
+        updatedAt
+      }
+      traffic {
+        totalViews
+        uniqueVisitors
+        avgReadTime
+        topPagePath
+        topPageViews
+      }
+      health {
+        semanticSearchEnabled
+        aiMetadataEnabled
+        indexedPosts
+        backendVersion
+        deploymentVersion
+        environment
+      }
+    }
+  }
+`;
+
 export const CREATE_POST_MUTATION = `
   mutation CreatePost($input: CreatePostInput!) {
     createPost(input: $input) {

@@ -1,114 +1,402 @@
 ---
+import frontendPkg from "../../../package.json";
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import { getSessionUser } from "../../lib/admin-auth";
 import { loginUrl } from "../../lib/gate";
-import { client } from "../../lib/graphql-client";
-import { POSTS_QUERY, CATEGORIES_QUERY, TAGS_QUERY } from "../../lib/queries";
+import { getAuthenticatedClient } from "../../lib/graphql-client";
+import { ADMIN_DASHBOARD_QUERY } from "../../lib/queries";
 
 const user = await getSessionUser(Astro.request.headers.get("cookie"));
 if (!user) return Astro.redirect(loginUrl());
 
-let postCount = 0;
-let publishedCount = 0;
-let draftCount = 0;
-let categoryCount = 0;
-let tagCount = 0;
-let recentPosts: any[] = [];
+const authClient = getAuthenticatedClient(Astro.request.headers.get("cookie")!);
+
+let dashboard: any = {
+  counts: {
+    totalPosts: 0,
+    publishedPosts: 0,
+    draftPosts: 0,
+    categories: 0,
+    tags: 0,
+  },
+  recentDrafts: [],
+  recentPublished: [],
+  traffic: {
+    totalViews: 0,
+    uniqueVisitors: 0,
+    avgReadTime: 0,
+    topPagePath: null,
+    topPageViews: 0,
+  },
+  health: {
+    semanticSearchEnabled: false,
+    aiMetadataEnabled: false,
+    indexedPosts: 0,
+    backendVersion: "unknown",
+    deploymentVersion: "unknown",
+    environment: "unknown",
+  },
+};
 
 try {
-  const [allData, pubData, catsData, tagsData]: any[] = await Promise.all([
-    client.request(POSTS_QUERY, { limit: 5, offset: 0 }),
-    client.request(POSTS_QUERY, { status: "PUBLISHED", limit: 1, offset: 0 }),
-    client.request(CATEGORIES_QUERY),
-    client.request(TAGS_QUERY),
-  ]);
-  postCount = allData.posts.totalCount;
-  recentPosts = allData.posts.nodes;
-  publishedCount = pubData.posts.totalCount;
-  draftCount = postCount - publishedCount;
-  categoryCount = catsData.categories.length;
-  tagCount = tagsData.tags.length;
+  const data: any = await authClient.request(ADMIN_DASHBOARD_QUERY, { trafficDays: 7 });
+  dashboard = data.adminDashboard;
 } catch (e) {
   console.error("Admin dashboard fetch failed:", e);
 }
 
-const stats = [
-  { label: "Total Posts", value: postCount, trend: null, icon: "file-text" },
-  { label: "Published", value: publishedCount, badge: "Live", badgeClass: "badge-success", icon: "check-circle" },
-  { label: "Drafts", value: draftCount, badge: "Pending", badgeClass: "badge-warning", icon: "edit" },
-  { label: "Categories", value: categoryCount, trend: null, icon: "folder" },
+const frontendVersion = frontendPkg.version;
+
+const statCards = [
+  {
+    label: "Total Posts",
+    value: dashboard.counts.totalPosts,
+    detail: `${dashboard.counts.tags} tags in taxonomy`,
+  },
+  {
+    label: "Published",
+    value: dashboard.counts.publishedPosts,
+    detail: "Live on the site",
+    tone: "success",
+  },
+  {
+    label: "Drafts",
+    value: dashboard.counts.draftPosts,
+    detail: "Ready for editing",
+    tone: "warning",
+  },
+  {
+    label: "Categories",
+    value: dashboard.counts.categories,
+    detail: "Content organization",
+  },
+  {
+    label: "Tags",
+    value: dashboard.counts.tags,
+    detail: "Search and clustering",
+  },
 ];
+
+const quickActions = [
+  {
+    href: "/admin/posts/new",
+    label: "New Post",
+    description: "Start a new draft.",
+  },
+  {
+    href: "/admin/tags",
+    label: "Manage Tags",
+    description: "Clean up taxonomy.",
+  },
+  {
+    href: "/admin/settings",
+    label: "Settings",
+    description: "Update blog and account settings.",
+  },
+  {
+    href: "/admin/analytics",
+    label: "Analytics",
+    description: "Open the full traffic report.",
+  },
+];
+
+function formatDate(value?: string | null) {
+  if (!value) return "—";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? value.split("T")[0]
+    : parsed.toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+}
+
+function formatReadTime(seconds: number) {
+  if (!seconds || seconds <= 0) return "—";
+  if (seconds >= 60) return `${Math.round(seconds / 60)}m`;
+  return `${Math.round(seconds)}s`;
+}
+
+function healthTone(ok: boolean) {
+  return ok ? "badge-success" : "badge-warning";
+}
 ---
 
-<AdminLayout title="Dashboard" description="Overview of your blog's content and activity." user={user}>
-  <!-- Metric cards -->
-  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-    {stats.map((stat) => (
+<AdminLayout title="Dashboard" description="Content, traffic, and system health at a glance." user={user}>
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
+    {statCards.map((stat) => (
       <div class="card">
-        <div class="card-header">
-          <span class="card-label">{stat.label}</span>
-          {stat.badge && <span class:list={["badge", stat.badgeClass]}>{stat.badge}</span>}
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
+          <div class="card-label">{stat.label}</div>
+          {stat.tone && (
+            <span class:list={["badge", stat.tone === "success" ? "badge-success" : "badge-warning"]}>
+              {stat.tone === "success" ? "Live" : "Needs Work"}
+            </span>
+          )}
         </div>
         <div class="card-value">{stat.value}</div>
-        <div class="card-footer">
-          {stat.label === "Total Posts" && `${tagCount} tags used`}
-          {stat.label === "Published" && "Visible to readers"}
-          {stat.label === "Drafts" && "Awaiting publication"}
-          {stat.label === "Categories" && `Organizing ${postCount} posts`}
-        </div>
+        <div class="card-footer">{stat.detail}</div>
       </div>
     ))}
   </div>
 
-  <!-- Recent posts table -->
-  <div class="card" style="padding: 0;">
-    <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--color-border);">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <div>
-          <h2 class="text-base font-semibold">Recent Posts</h2>
-          <p class="text-xs text-[var(--color-muted-foreground)] mt-0.5">Latest content across all statuses.</p>
-        </div>
-        <a href="/admin/posts/new" class="btn-primary">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
-          New Post
-        </a>
+  <div class="grid grid-cols-1 xl:grid-cols-[1.3fr_1fr] gap-6 mb-6">
+    <div class="card" style="padding: 0;">
+      <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--color-border);">
+        <h2 class="text-base font-semibold">Recent Drafts</h2>
+        <p class="text-xs text-[var(--color-muted-foreground)] mt-0.5">
+          Unpublished posts that likely need your next action.
+        </p>
       </div>
+
+      {dashboard.recentDrafts.length === 0 ? (
+        <div style="padding: 2rem 1.5rem; color: var(--color-muted-foreground);">
+          No draft posts right now.
+        </div>
+      ) : (
+        <div style="display:grid;">
+          {dashboard.recentDrafts.map((post: any) => (
+            <a
+              href={`/admin/posts/${post.id}`}
+              style="display:block;padding:1rem 1.5rem;border-top:1px solid var(--color-border);text-decoration:none;color:inherit;"
+            >
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;">
+                <div>
+                  <div style="font-weight:600;">{post.title}</div>
+                  <div style="font-size:0.75rem;color:var(--color-muted-foreground);margin-top:0.25rem;">
+                    Updated {formatDate(post.updatedAt)}
+                  </div>
+                </div>
+                <span class="badge badge-warning">Draft</span>
+              </div>
+              {post.excerpt && (
+                <p style="margin:0.5rem 0 0;font-size:0.8125rem;color:var(--color-muted-foreground);line-height:1.5;">
+                  {post.excerpt}
+                </p>
+              )}
+            </a>
+          ))}
+        </div>
+      )}
     </div>
 
-    {recentPosts.length === 0 ? (
-      <div style="padding: 3rem; text-align: center; color: var(--color-muted-foreground);">
-        <p>No posts yet.</p>
-        <a href="/admin/posts/new" class="btn-primary" style="margin-top: 1rem; display: inline-flex;">
-          Create your first post
-        </a>
+    <div class="card" style="padding: 0;">
+      <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--color-border);">
+        <h2 class="text-base font-semibold">Quick Actions</h2>
+        <p class="text-xs text-[var(--color-muted-foreground)] mt-0.5">
+          Jump directly into the tasks that matter most.
+        </p>
       </div>
-    ) : (
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Title</th>
-            <th>Status</th>
-            <th>Author</th>
-            <th>Date</th>
-          </tr>
-        </thead>
-        <tbody>
-          {recentPosts.map((post) => (
-            <tr>
-              <td>
-                <a href={`/admin/posts/${post.id || ""}`} class="font-medium hover:underline">{post.title}</a>
-              </td>
-              <td>
-                <span class:list={["badge", post.status === "PUBLISHED" ? "badge-success" : "badge-warning"]}>
-                  {post.status === "PUBLISHED" ? "Published" : "Draft"}
-                </span>
-              </td>
-              <td class="text-[var(--color-muted-foreground)]">{post.author?.displayName || "—"}</td>
-              <td class="text-[var(--color-muted-foreground)]">{post.createdAt?.split("T")[0]}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    )}
+
+      <div style="padding:1rem 1.5rem;display:grid;gap:0.75rem;">
+        {quickActions.map((action) => (
+          <a
+            href={action.href}
+            class="btn-secondary"
+            style="justify-content:space-between;text-align:left;padding:0.75rem 0.875rem;"
+          >
+            <span>
+              <strong style="display:block;font-size:0.875rem;">{action.label}</strong>
+              <span style="display:block;font-size:0.75rem;opacity:0.7;">{action.description}</span>
+            </span>
+            <span aria-hidden="true">→</span>
+          </a>
+        ))}
+
+        <button
+          type="button"
+          id="upload-image-btn"
+          class="btn-secondary"
+          style="justify-content:space-between;text-align:left;padding:0.75rem 0.875rem;"
+        >
+          <span>
+            <strong style="display:block;font-size:0.875rem;">Upload Image</strong>
+            <span style="display:block;font-size:0.75rem;opacity:0.7;">Upload and copy markdown instantly.</span>
+          </span>
+          <span aria-hidden="true">↑</span>
+        </button>
+        <input type="file" id="dashboard-image-input" accept="image/*" style="display:none;" />
+        <p id="dashboard-upload-status" style="margin:0;font-size:0.75rem;color:var(--color-muted-foreground);"></p>
+      </div>
+    </div>
   </div>
+
+  <div class="grid grid-cols-1 xl:grid-cols-[1.3fr_1fr] gap-6 mb-6">
+    <div class="card" style="padding: 0;">
+      <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--color-border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+          <div>
+            <h2 class="text-base font-semibold">Recent Published</h2>
+            <p class="text-xs text-[var(--color-muted-foreground)] mt-0.5">
+              Latest content readers can already see.
+            </p>
+          </div>
+          <a href="/posts" class="btn-secondary" style="min-height:auto;padding:0.4rem 0.7rem;">View Site</a>
+        </div>
+      </div>
+
+      {dashboard.recentPublished.length === 0 ? (
+        <div style="padding: 2rem 1.5rem; color: var(--color-muted-foreground);">
+          No published posts yet.
+        </div>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Published</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dashboard.recentPublished.map((post: any) => (
+              <tr>
+                <td>
+                  <div style="font-weight:600;">{post.title}</div>
+                  <div style="font-size:0.75rem;color:var(--color-muted-foreground);margin-top:0.25rem;">
+                    /posts/{post.slug}
+                  </div>
+                </td>
+                <td class="text-[var(--color-muted-foreground)]">{formatDate(post.publishedAt)}</td>
+                <td>
+                  <div style="display:flex;gap:0.5rem;justify-content:flex-end;">
+                    <a href={`/admin/posts/${post.id}`} class="btn-secondary" style="min-height:auto;padding:0.35rem 0.6rem;">Edit</a>
+                    <a href={`/posts/${post.slug}`} class="btn-secondary" style="min-height:auto;padding:0.35rem 0.6rem;">View</a>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+
+    <div style="display:grid;gap:1rem;">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="text-base font-semibold">Traffic Snapshot</h2>
+            <p class="text-xs text-[var(--color-muted-foreground)] mt-0.5">Last 7 days from cookieless analytics.</p>
+          </div>
+          <a href="/admin/analytics" class="btn-secondary" style="min-height:auto;padding:0.35rem 0.6rem;">Open</a>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.75rem;margin-top:1rem;">
+          <div>
+            <div class="card-label">Views</div>
+            <div class="card-value" style="font-size:1.625rem;">{dashboard.traffic.totalViews}</div>
+          </div>
+          <div>
+            <div class="card-label">Visitors</div>
+            <div class="card-value" style="font-size:1.625rem;">{dashboard.traffic.uniqueVisitors}</div>
+          </div>
+          <div>
+            <div class="card-label">Avg. Read Time</div>
+            <div style="font-size:1rem;font-weight:600;margin-top:0.25rem;">{formatReadTime(dashboard.traffic.avgReadTime)}</div>
+          </div>
+          <div>
+            <div class="card-label">Top Page</div>
+            <div style="font-size:0.8125rem;font-weight:600;margin-top:0.25rem;line-height:1.4;">
+              {dashboard.traffic.topPagePath || "No traffic yet"}
+            </div>
+            {dashboard.traffic.topPagePath && (
+              <div style="font-size:0.75rem;color:var(--color-muted-foreground);margin-top:0.125rem;">
+                {dashboard.traffic.topPageViews} views
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="text-base font-semibold">Site Health</h2>
+        <div style="display:grid;gap:0.75rem;margin-top:1rem;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+            <div>
+              <div style="font-size:0.875rem;font-weight:600;">Search Status</div>
+              <div style="font-size:0.75rem;color:var(--color-muted-foreground);">
+                {dashboard.health.semanticSearchEnabled
+                  ? `${dashboard.health.indexedPosts} posts indexed in semantic search`
+                  : "Falling back to basic text search"}
+              </div>
+            </div>
+            <span class:list={["badge", healthTone(dashboard.health.semanticSearchEnabled)]}>
+              {dashboard.health.semanticSearchEnabled ? "Semantic" : "Fallback"}
+            </span>
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+            <div>
+              <div style="font-size:0.875rem;font-weight:600;">AI Status</div>
+              <div style="font-size:0.75rem;color:var(--color-muted-foreground);">
+                {dashboard.health.aiMetadataEnabled
+                  ? "OpenAI-backed metadata and tag suggestions available"
+                  : "AI features disabled"}
+              </div>
+            </div>
+            <span class:list={["badge", healthTone(dashboard.health.aiMetadataEnabled)]}>
+              {dashboard.health.aiMetadataEnabled ? "Enabled" : "Off"}
+            </span>
+          </div>
+
+          <div style="display:grid;gap:0.5rem;padding-top:0.5rem;border-top:1px solid var(--color-border);">
+            <div style="display:flex;justify-content:space-between;gap:1rem;font-size:0.8125rem;">
+              <span style="color:var(--color-muted-foreground);">Environment</span>
+              <strong>{dashboard.health.environment}</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:1rem;font-size:0.8125rem;">
+              <span style="color:var(--color-muted-foreground);">Deployment</span>
+              <strong style="text-align:right;">{dashboard.health.deploymentVersion}</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:1rem;font-size:0.8125rem;">
+              <span style="color:var(--color-muted-foreground);">Backend</span>
+              <strong>{dashboard.health.backendVersion}</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:1rem;font-size:0.8125rem;">
+              <span style="color:var(--color-muted-foreground);">Frontend</span>
+              <strong>{frontendVersion}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script is:inline>
+    const uploadBtn = document.getElementById("upload-image-btn");
+    const uploadInput = document.getElementById("dashboard-image-input");
+    const uploadStatus = document.getElementById("dashboard-upload-status");
+
+    async function uploadDashboardImage(file) {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/images", {
+        method: "POST",
+        credentials: "include",
+        body: form,
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Upload failed");
+      const markdown = json.markdown || `![image](${json.original})`;
+      await navigator.clipboard.writeText(markdown);
+      return markdown;
+    }
+
+    uploadBtn?.addEventListener("click", () => uploadInput?.click());
+
+    uploadInput?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      uploadStatus.textContent = "Uploading image...";
+
+      try {
+        await uploadDashboardImage(file);
+        uploadStatus.textContent = "Uploaded. Markdown copied to clipboard.";
+      } catch (error) {
+        uploadStatus.textContent = `Upload failed: ${error.message}`;
+      } finally {
+        event.target.value = "";
+      }
+    });
+  </script>
 </AdminLayout>

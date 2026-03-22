@@ -132,6 +132,23 @@ if (!user) return Astro.redirect(loginUrl());
         var data = await res.json();
         if (data.error) throw new Error(data.error);
 
+        var daily = (data.daily || []).map(function(d) {
+          return {
+            date: d.date,
+            views: d.views || 0,
+            uniqueVisitors: d.uniqueVisitors ?? d.unique_visitors ?? 0,
+            avgReadTime: d.avgReadTime ?? d.avg_read_time ?? 0,
+          };
+        });
+
+        var topPages = (data.topPages || []).map(function(p) {
+          return {
+            pagePath: p.pagePath ?? p.page_path ?? "",
+            views: p.views || 0,
+            avgReadTime: p.avgReadTime ?? p.avg_read_time ?? 0,
+          };
+        });
+
         // Summary
         document.getElementById("stat-views").textContent = data.summary.totalViews.toLocaleString();
         document.getElementById("stat-uniques").textContent = data.summary.uniqueVisitors.toLocaleString();
@@ -139,13 +156,13 @@ if (!user) return Astro.redirect(loginUrl());
         document.getElementById("stat-readtime").textContent = rt > 60 ? Math.round(rt / 60) + "m" : Math.round(rt) + "s";
 
         // Daily chart
-        drawChart(data.daily);
+        drawChart(daily);
 
         // Geo
         drawGeo(data.countries);
 
         // Top pages
-        drawPages(data.topPages);
+        drawPages(topPages);
 
         // Web vitals
         drawWebVitals(data.webVitals || []);

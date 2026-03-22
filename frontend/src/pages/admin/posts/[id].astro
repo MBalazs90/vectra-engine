@@ -3,7 +3,7 @@ import AdminLayout from "../../../layouts/AdminLayout.astro";
 import { getSessionUser } from "../../../lib/admin-auth";
 import { loginUrl } from "../../../lib/gate";
 import { getAuthenticatedClient, client as publicClient } from "../../../lib/graphql-client";
-import { CATEGORIES_QUERY, TAGS_QUERY } from "../../../lib/queries";
+import { CATEGORIES_QUERY, POST_REVISIONS_QUERY, TAGS_QUERY } from "../../../lib/queries";
 
 const user = await getSessionUser(Astro.request.headers.get("cookie"));
 if (!user) return Astro.redirect(loginUrl());
@@ -33,16 +33,19 @@ const POST_BY_ID_QUERY = `
 let post: any = null;
 let categories: any[] = [];
 let tags: any[] = [];
+let revisions: any[] = [];
 try {
   const authClient = getAuthenticatedClient(Astro.request.headers.get("cookie")!);
-  const [postData, catData, tagData]: any[] = await Promise.all([
+  const [postData, catData, tagData, revisionData]: any[] = await Promise.all([
     authClient.request(POST_BY_ID_QUERY, { id }),
     publicClient.request(CATEGORIES_QUERY),
     publicClient.request(TAGS_QUERY),
+    authClient.request(POST_REVISIONS_QUERY, { postId: id, limit: 8 }),
   ]);
   post = postData.postById;
   categories = catData.categories;
   tags = tagData.tags;
+  revisions = revisionData.postRevisions || [];
 } catch (e) {
   console.error("Failed to fetch post:", e);
 }
@@ -50,9 +53,33 @@ try {
 if (!post) return Astro.redirect("/admin/posts");
 
 const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
+
+function toLocalDateTimeInput(value?: string | null) {
+  if (!value) return "";
+  const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (num: number) => String(num).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const scheduledInputValue = post.status === "SCHEDULED" ? toLocalDateTimeInput(post.publishedAt) : "";
 ---
 
 <AdminLayout title={`Edit: ${post.title}`} description="Edit post." user={user}>
+  <div id="draft-restore-banner" class="card" style="display:none; margin-bottom:1rem; padding:0.875rem 1rem;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+      <div>
+        <strong style="display:block; font-size:0.875rem;">Unsaved backup found</strong>
+        <span style="font-size:0.8125rem; color:var(--color-muted-foreground);">Restore your latest local backup or discard it.</span>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button type="button" id="restore-draft-btn" class="btn-secondary" style="min-height:auto; padding:0.45rem 0.75rem;">Restore Backup</button>
+        <button type="button" id="discard-draft-btn" class="btn-ghost" style="min-height:auto; padding:0.45rem 0.75rem;">Discard</button>
+      </div>
+    </div>
+  </div>
+
   <form id="post-form" class="grid lg:grid-cols-3 gap-6">
     <input type="hidden" id="post-id" value={post.id} />
 
@@ -85,7 +112,7 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
         <h3 class="text-sm font-semibold mb-3">Publish</h3>
         <div class="space-y-3">
           <div style="font-size: 0.8125rem; color: var(--color-muted-foreground);">
-            Status: <strong style="color: var(--color-foreground);">{post.status === "PUBLISHED" ? "Published" : "Draft"}</strong>
+            Status: <strong style="color: var(--color-foreground);">{post.status === "PUBLISHED" ? "Published" : post.status === "SCHEDULED" ? "Scheduled" : "Draft"}</strong>
           </div>
           <div>
             <label for="excerpt" class="label">Excerpt</label>
@@ -118,14 +145,25 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
             </div>
             <div id="tag-ai-suggestions" style="display:none; flex-wrap:wrap; gap:0.375rem; margin-top:0.5rem;"></div>
           </div>
+          <div>
+            <label for="publish-at" class="label">Schedule For</label>
+            <input type="datetime-local" id="publish-at" class="input" value={scheduledInputValue} />
+            <p style="margin-top:0.375rem; font-size:0.75rem; color:var(--color-muted-foreground);">Schedules use your local time and are stored as UTC.</p>
+          </div>
           <div style="display: flex; gap: 0.5rem;">
             <button type="submit" class="btn-secondary" style="flex: 1;">Save</button>
             {post.status !== "PUBLISHED" ? (
-              <button type="button" id="publish-btn" class="btn-primary" style="flex: 1;">Publish</button>
+              <>
+                <button type="button" id="schedule-btn" class="btn-secondary" style="flex: 1;">{post.status === "SCHEDULED" ? "Reschedule" : "Schedule"}</button>
+                <button type="button" id="publish-btn" class="btn-primary" style="flex: 1;">Publish</button>
+              </>
             ) : (
               <button type="button" id="unpublish-btn" class="btn-secondary" style="flex: 1; color: var(--color-destructive); border-color: var(--color-destructive);">Unpublish</button>
             )}
           </div>
+          <p id="autosave-status" style="margin:0; font-size:0.75rem; color:var(--color-muted-foreground);">
+            {post.status === "PUBLISHED" ? "Published posts autosave to revisions and keep a local backup." : "Autosave is ready."}
+          </p>
           <button type="button" id="delete-btn" class="btn-secondary" style="width: 100%; color: var(--color-destructive); border-color: var(--color-destructive);">
             Delete Post
           </button>
@@ -147,6 +185,47 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
           </div>
         </div>
       </div>
+
+      <div class="card">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;">
+          <div>
+            <h3 class="text-sm font-semibold mb-1">Revisions</h3>
+            <p style="margin:0; font-size:0.75rem; color:var(--color-muted-foreground);">
+              Published posts autosave into server-side revisions instead of changing the live page.
+            </p>
+          </div>
+          <span class="badge">{revisions.length}</span>
+        </div>
+
+        {revisions.length === 0 ? (
+          <p style="margin:0.875rem 0 0; font-size:0.8125rem; color:var(--color-muted-foreground);">
+            No revisions yet.
+          </p>
+        ) : (
+          <div style="display:grid; gap:0.625rem; margin-top:0.875rem;">
+            {revisions.map((revision: any) => (
+              <div style="border:1px solid var(--color-border); border-radius:var(--radius); padding:0.75rem;">
+                <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:0.75rem;">
+                  <div>
+                    <div style="font-size:0.8125rem; font-weight:600;">{revision.title}</div>
+                    <div style="font-size:0.75rem; color:var(--color-muted-foreground); margin-top:0.25rem;">
+                      {revision.kind === "AUTOSAVE" ? "Autosave" : "Manual"} • {formatDate(revision.createdAt)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-secondary load-revision-btn"
+                    style="min-height:auto; padding:0.35rem 0.6rem;"
+                    data-revision-id={revision.id}
+                  >
+                    Load
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   </form>
 
@@ -156,19 +235,25 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
     initialMarkdown: post.contentMarkdown,
     allTagsData: tags.map(t => ({ id: t.id, name: t.name, slug: t.slug })),
     initialTagsData: (post.tags || []).map((t: any) => ({ id: t.id, name: t.name })),
+    initialPostStatus: post.status,
+    revisionData: revisions,
   }}>
     window.__initialMarkdown = initialMarkdown;
     window.__allTags = allTagsData;
     window.__initialTags = initialTagsData;
+    window.__initialPostStatus = initialPostStatus;
+    window.__postRevisions = revisionData;
   </script>
 
   <script>
     import { Crepe } from "@milkdown/crepe";
-    import { insert } from "@milkdown/kit/utils";
+    import { replaceAll } from "@milkdown/kit/utils";
     import "@milkdown/crepe/theme/common/style.css";
     import "@milkdown/crepe/theme/frame.css";
 
     const postId = (document.getElementById("post-id") as HTMLInputElement).value;
+    const currentStatus = (window as any).__initialPostStatus || "DRAFT";
+    const serverRevisions: any[] = (window as any).__postRevisions || [];
 
     // Upload helper
     async function uploadImage(file: File): Promise<string> {
@@ -206,6 +291,8 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
     crepe.on((listener) => {
       listener.markdownUpdated((_ctx, markdown) => {
         (document.getElementById("content") as HTMLTextAreaElement).value = markdown;
+        markDirty();
+        queueLocalAutosave();
       });
     });
 
@@ -263,6 +350,8 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
         selectedTags.push({ id: `new:${slug}`, name });
       }
       renderTags();
+      markDirty();
+      queueLocalAutosave();
       (document.getElementById("tag-input") as HTMLInputElement).value = "";
       hideSuggestions();
     }
@@ -271,6 +360,8 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
       const idx = selectedTags.findIndex(t => t.id === id);
       if (idx >= 0) selectedTags.splice(idx, 1);
       renderTags();
+      markDirty();
+      queueLocalAutosave();
     }
 
     function getSelectedTagIds(): string[] {
@@ -422,6 +513,237 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
       suggestTagsFromArticle();
     });
 
+    const LOCAL_BACKUP_KEY = `admin:post-backup:${postId}:v1`;
+    let isSaving = false;
+    let dirty = false;
+    let localAutosaveTimer: number | null = null;
+    let serverAutosaveTimer: number | null = null;
+    let changeToken = 0;
+    let lastServerSavedToken = 0;
+
+    function setAutosaveStatus(message: string, tone = "var(--color-muted-foreground)") {
+      const status = document.getElementById("autosave-status")!;
+      status.textContent = message;
+      status.style.color = tone;
+    }
+
+    function markDirty() {
+      dirty = true;
+      changeToken += 1;
+    }
+
+    function toUtcSql(value: string) {
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return null;
+      return date.toISOString().slice(0, 19).replace("T", " ");
+    }
+
+    function collectPostState() {
+      return {
+        title: (document.getElementById("title") as HTMLInputElement).value,
+        slug: (document.getElementById("slug") as HTMLInputElement).value,
+        excerpt: (document.getElementById("excerpt") as HTMLTextAreaElement).value,
+        categoryId: (document.getElementById("category") as HTMLSelectElement).value || "",
+        publishAt: (document.getElementById("publish-at") as HTMLInputElement).value,
+        contentMarkdown: crepe.getMarkdown(),
+        selectedTags: selectedTags.map((tag) => ({ id: tag.id, name: tag.name })),
+        seoChecklist: getSeoChecklist(),
+      };
+    }
+
+    function saveLocalBackup() {
+      localStorage.setItem(
+        LOCAL_BACKUP_KEY,
+        JSON.stringify({
+          savedAt: new Date().toISOString(),
+          state: collectPostState(),
+        }),
+      );
+      setAutosaveStatus(
+        currentStatus === "PUBLISHED"
+          ? `Local backup saved at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+          : `Autosaved locally at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`,
+      );
+    }
+
+    function queueLocalAutosave() {
+      if (localAutosaveTimer) window.clearTimeout(localAutosaveTimer);
+      localAutosaveTimer = window.setTimeout(saveLocalBackup, 800);
+      queueServerAutosave();
+    }
+
+    async function runMutation(query: string, variables: Record<string, unknown>) {
+      const res = await fetch("/graphql", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ query, variables }),
+      });
+      const json = await res.json();
+      if (json.errors) throw new Error(json.errors[0].message);
+      return json.data;
+    }
+
+    async function serverAutosave() {
+      if (!dirty || isSaving) return;
+
+      const tokenAtStart = changeToken;
+      isSaving = true;
+      try {
+        const state = collectPostState();
+        const input = {
+          title: state.title,
+          slug: state.slug,
+          contentMarkdown: state.contentMarkdown,
+          excerpt: state.excerpt,
+          categoryId: state.categoryId || null,
+          tagIds: getSelectedTagIds().length ? getSelectedTagIds() : null,
+          seoChecklist: state.seoChecklist,
+        };
+        if (currentStatus === "PUBLISHED") {
+          await runMutation(
+            `mutation SavePostRevision($id: String!, $input: UpdatePostInput!, $kind: PostRevisionKind) {
+              savePostRevision(id: $id, input: $input, kind: $kind) { id createdAt kind }
+            }`,
+            {
+              id: postId,
+              input,
+              kind: "AUTOSAVE",
+            },
+          );
+        } else {
+          await runMutation(
+            `mutation UpdatePost($id: String!, $input: UpdatePostInput!) {
+              updatePost(id: $id, input: $input) { id }
+            }`,
+            {
+              id: postId,
+              input,
+            },
+          );
+        }
+
+        lastServerSavedToken = tokenAtStart;
+        if (changeToken === tokenAtStart) {
+          dirty = false;
+        }
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
+        setAutosaveStatus(
+          currentStatus === "PUBLISHED"
+            ? `Saved draft revision at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+            : `Autosaved to server at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`,
+          "oklch(0.5 0.15 154.449)",
+        );
+      } catch (error: any) {
+        setAutosaveStatus(`Autosave failed: ${error.message}`, "var(--color-destructive)");
+      } finally {
+        isSaving = false;
+      }
+    }
+
+    function queueServerAutosave() {
+      if (serverAutosaveTimer) window.clearTimeout(serverAutosaveTimer);
+      serverAutosaveTimer = window.setTimeout(() => {
+        serverAutosave();
+      }, 8000);
+    }
+
+    function applyBackupState(state: any) {
+      (document.getElementById("title") as HTMLInputElement).value = state.title || "";
+      (document.getElementById("slug") as HTMLInputElement).value = state.slug || "";
+      (document.getElementById("excerpt") as HTMLTextAreaElement).value = state.excerpt || "";
+      (document.getElementById("category") as HTMLSelectElement).value = state.categoryId || "";
+      (document.getElementById("publish-at") as HTMLInputElement).value = state.publishAt || "";
+      (document.getElementById("seo-intent") as HTMLInputElement).checked = !!state.seoChecklist?.intentCovered;
+      (document.getElementById("seo-originality") as HTMLInputElement).checked = !!state.seoChecklist?.originalInsight;
+      (document.getElementById("seo-experience") as HTMLInputElement).checked = !!state.seoChecklist?.firsthandExperience;
+      (document.getElementById("seo-sources") as HTMLInputElement).checked = !!state.seoChecklist?.evidenceAndSources;
+      (document.getElementById("seo-title") as HTMLInputElement).checked = !!state.seoChecklist?.clearTitleAndDescription;
+      (document.getElementById("seo-links") as HTMLInputElement).checked = !!state.seoChecklist?.internalLinksAdded;
+      (document.getElementById("seo-notes") as HTMLTextAreaElement).value = state.seoChecklist?.notes || "";
+      selectedTags.splice(0, selectedTags.length, ...((state.selectedTags || []).map((tag: any) => ({
+        id: tag.id,
+        name: tag.name,
+      }))));
+      renderTags();
+      crepe.editor.action(replaceAll(state.contentMarkdown || ""));
+      markDirty();
+      setAutosaveStatus("Restored local backup.", "oklch(0.5 0.15 154.449)");
+    }
+
+    const savedBackupRaw = localStorage.getItem(LOCAL_BACKUP_KEY);
+    if (savedBackupRaw) {
+      try {
+        const savedBackup = JSON.parse(savedBackupRaw);
+        if (savedBackup?.state) {
+          document.getElementById("draft-restore-banner")!.style.display = "block";
+          document.getElementById("restore-draft-btn")?.addEventListener("click", () => {
+            applyBackupState(savedBackup.state);
+            document.getElementById("draft-restore-banner")!.style.display = "none";
+          });
+          document.getElementById("discard-draft-btn")?.addEventListener("click", () => {
+            localStorage.removeItem(LOCAL_BACKUP_KEY);
+            document.getElementById("draft-restore-banner")!.style.display = "none";
+            setAutosaveStatus("Discarded local backup.");
+          });
+        }
+      } catch {
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
+      }
+    }
+
+    function registerDirtyInput(id: string, eventName = "input") {
+      document.getElementById(id)?.addEventListener(eventName, () => {
+        markDirty();
+        queueLocalAutosave();
+      });
+    }
+
+    function applyRevisionState(revision: any) {
+      const state = {
+        title: revision.title || "",
+        slug: revision.slug || "",
+        excerpt: revision.excerpt || "",
+        categoryId: revision.categoryId || "",
+        publishAt: (document.getElementById("publish-at") as HTMLInputElement).value,
+        contentMarkdown: revision.contentMarkdown || "",
+        selectedTags: (revision.tagIds || [])
+          .map((id: string) => allTags.find((tag) => tag.id === id))
+          .filter(Boolean)
+          .map((tag: any) => ({ id: tag.id, name: tag.name })),
+        seoChecklist: revision.seoChecklist || {},
+      };
+      applyBackupState(state);
+    }
+
+    registerDirtyInput("title");
+    registerDirtyInput("slug");
+    registerDirtyInput("excerpt");
+    registerDirtyInput("category", "change");
+    registerDirtyInput("publish-at", "change");
+    registerDirtyInput("seo-intent", "change");
+    registerDirtyInput("seo-originality", "change");
+    registerDirtyInput("seo-experience", "change");
+    registerDirtyInput("seo-sources", "change");
+    registerDirtyInput("seo-title", "change");
+    registerDirtyInput("seo-links", "change");
+    registerDirtyInput("seo-notes");
+
+    document.querySelectorAll(".load-revision-btn").forEach((button) => {
+      button.addEventListener("click", () => {
+        const revisionId = (button as HTMLElement).dataset.revisionId;
+        const revision = serverRevisions.find((item) => item.id === revisionId);
+        if (!revision) return;
+        applyRevisionState(revision);
+      });
+    });
+
+    window.addEventListener("beforeunload", (event) => {
+      if (!dirty || isSaving) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+
     // Render initial tags on edit page
     renderTags();
 
@@ -432,7 +754,7 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
     });
 
     // Save
-    async function savePost() {
+    async function savePost(mode: "manual" | "autosave" = "manual") {
       const title = (document.getElementById("title") as HTMLInputElement).value;
       const slug = (document.getElementById("slug") as HTMLInputElement).value;
       const excerpt = (document.getElementById("excerpt") as HTMLTextAreaElement).value;
@@ -446,46 +768,71 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
         status.textContent = "Title and slug are required.";
         status.style.color = "var(--color-destructive)";
         status.style.display = "block";
-        return;
+        return false;
       }
 
       try {
-        const res = await fetch("/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            query: `mutation UpdatePost($id: String!, $input: UpdatePostInput!) { updatePost(id: $id, input: $input) { id } }`,
-            variables: { id: postId, input: { title, slug, contentMarkdown, excerpt, categoryId, tagIds: tagIds.length ? tagIds : null, seoChecklist } },
-          }),
-        });
-        const json = await res.json();
-        if (json.errors) throw new Error(json.errors[0].message);
-        status.textContent = "Saved.";
+        await runMutation(
+          `mutation UpdatePost($id: String!, $input: UpdatePostInput!) { updatePost(id: $id, input: $input) { id } }`,
+          { id: postId, input: { title, slug, contentMarkdown, excerpt, categoryId, tagIds: tagIds.length ? tagIds : null, seoChecklist } },
+        );
+        dirty = false;
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
+        status.textContent = mode === "manual" ? "Saved." : "Autosaved.";
         status.style.color = "oklch(0.5 0.15 154.449)";
         status.style.display = "block";
-        setTimeout(() => (status.style.display = "none"), 3000);
+        setAutosaveStatus(`${mode === "manual" ? "Saved" : "Autosaved"} at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`, "oklch(0.5 0.15 154.449)");
+        if (mode === "manual") {
+          setTimeout(() => (status.style.display = "none"), 3000);
+        }
+        return true;
       } catch (err: any) {
         status.textContent = `Error: ${err.message}`;
         status.style.color = "var(--color-destructive)";
         status.style.display = "block";
+        return false;
       }
     }
 
     document.getElementById("post-form")?.addEventListener("submit", (e) => { e.preventDefault(); savePost(); });
 
+    document.getElementById("schedule-btn")?.addEventListener("click", async () => {
+      const publishAtRaw = (document.getElementById("publish-at") as HTMLInputElement).value;
+      const publishAt = publishAtRaw ? toUtcSql(publishAtRaw) : null;
+      const status = document.getElementById("form-status")!;
+
+      if (!publishAt) {
+        status.textContent = "Choose a schedule time first.";
+        status.style.color = "var(--color-destructive)";
+        status.style.display = "block";
+        return;
+      }
+
+      if (!(await savePost())) return;
+      try {
+        await runMutation(
+          `mutation SchedulePost($id: String!, $publishAt: String!) {
+            schedulePost(id: $id, publishAt: $publishAt) { id }
+          }`,
+          { id: postId, publishAt },
+        );
+        dirty = false;
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
+        window.location.reload();
+      } catch (err: any) {
+        status.textContent = `Error: ${err.message}`;
+        status.style.color = "var(--color-destructive)";
+        status.style.display = "block";
+      }
+    });
+
     // Publish
     document.getElementById("publish-btn")?.addEventListener("click", async () => {
-      await savePost();
+      if (!(await savePost())) return;
       try {
-        const res = await fetch("/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ query: `mutation { publishPost(id: "${postId}") { id } }` }),
-        });
-        const json = await res.json();
-        if (json.errors) throw new Error(json.errors[0].message);
+        await runMutation(`mutation PublishPost($id: String!) { publishPost(id: $id) { id } }`, { id: postId });
+        dirty = false;
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
         window.location.reload();
       } catch (err: any) {
         const status = document.getElementById("form-status")!;
@@ -498,14 +845,9 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
     // Unpublish
     document.getElementById("unpublish-btn")?.addEventListener("click", async () => {
       try {
-        const res = await fetch("/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ query: `mutation { unpublishPost(id: "${postId}") { id } }` }),
-        });
-        const json = await res.json();
-        if (json.errors) throw new Error(json.errors[0].message);
+        await runMutation(`mutation UnpublishPost($id: String!) { unpublishPost(id: $id) { id } }`, { id: postId });
+        dirty = false;
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
         window.location.reload();
       } catch (err: any) {
         const status = document.getElementById("form-status")!;
@@ -519,14 +861,8 @@ const postTagIds = new Set((post.tags || []).map((t: any) => t.id));
     document.getElementById("delete-btn")?.addEventListener("click", async () => {
       if (!confirm("Delete this post permanently?")) return;
       try {
-        const res = await fetch("/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ query: `mutation { deletePost(id: "${postId}") }` }),
-        });
-        const json = await res.json();
-        if (json.errors) throw new Error(json.errors[0].message);
+        await runMutation(`mutation DeletePost($id: String!) { deletePost(id: $id) }`, { id: postId });
+        localStorage.removeItem(LOCAL_BACKUP_KEY);
         window.location.href = "/admin/posts";
       } catch (err: any) {
         const status = document.getElementById("form-status")!;

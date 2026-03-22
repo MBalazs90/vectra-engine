@@ -21,6 +21,19 @@ try {
 ---
 
 <AdminLayout title="New Post" description="Create a new blog post." user={user}>
+  <div id="draft-restore-banner" class="card" style="display:none; margin-bottom:1rem; padding:0.875rem 1rem;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+      <div>
+        <strong style="display:block; font-size:0.875rem;">Local draft found</strong>
+        <span style="font-size:0.8125rem; color:var(--color-muted-foreground);">Restore your unsaved draft or discard it.</span>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button type="button" id="restore-draft-btn" class="btn-secondary" style="min-height:auto; padding:0.45rem 0.75rem;">Restore Draft</button>
+        <button type="button" id="discard-draft-btn" class="btn-ghost" style="min-height:auto; padding:0.45rem 0.75rem;">Discard</button>
+      </div>
+    </div>
+  </div>
+
   <form id="post-form" class="grid lg:grid-cols-3 gap-6">
     <!-- Main editor (2/3) -->
     <div class="lg:col-span-2 space-y-4">
@@ -99,10 +112,17 @@ try {
             </div>
             <div id="tag-ai-suggestions" style="display:none; flex-wrap:wrap; gap:0.375rem; margin-top:0.5rem;"></div>
           </div>
+          <div>
+            <label for="publish-at" class="label">Schedule For</label>
+            <input type="datetime-local" id="publish-at" class="input" />
+            <p style="margin-top:0.375rem; font-size:0.75rem; color:var(--color-muted-foreground);">Uses your local time and is converted to UTC for publishing.</p>
+          </div>
           <div style="display: flex; gap: 0.5rem;">
             <button type="submit" class="btn-secondary" style="flex: 1;">Save Draft</button>
+            <button type="button" id="schedule-btn" class="btn-secondary" style="flex: 1;">Schedule</button>
             <button type="button" id="publish-btn" class="btn-primary" style="flex: 1;">Publish</button>
           </div>
+          <p id="autosave-status" style="margin:0; font-size:0.75rem; color:var(--color-muted-foreground);">No local backup yet.</p>
         </div>
       </div>
 
@@ -201,6 +221,8 @@ try {
       listener.markdownUpdated((_ctx, markdown) => {
         editorMarkdown = markdown;
         (document.getElementById("content") as HTMLTextAreaElement).value = markdown;
+        markDirty();
+        queueLocalAutosave();
       });
     });
 
@@ -332,6 +354,8 @@ try {
         selectedTags.push({ id: `new:${slug}`, name });
       }
       renderTags();
+      markDirty();
+      queueLocalAutosave();
       (document.getElementById("tag-input") as HTMLInputElement).value = "";
       hideSuggestions();
     }
@@ -340,6 +364,8 @@ try {
       const idx = selectedTags.findIndex(t => t.id === id);
       if (idx >= 0) selectedTags.splice(idx, 1);
       renderTags();
+      markDirty();
+      queueLocalAutosave();
     }
 
     function getSelectedTagIds(): string[] {
@@ -508,6 +534,154 @@ try {
       suggestTagsFromArticle();
     });
 
+    const LOCAL_DRAFT_KEY = "admin:new-post-draft:v1";
+    let isSubmitting = false;
+    let dirty = false;
+    let localAutosaveTimer: number | null = null;
+
+    function markDirty() {
+      dirty = true;
+    }
+
+    function setAutosaveStatus(message: string, tone = "var(--color-muted-foreground)") {
+      const status = document.getElementById("autosave-status")!;
+      status.textContent = message;
+      status.style.color = tone;
+    }
+
+    function toUtcSql(value: string) {
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return null;
+      return date.toISOString().slice(0, 19).replace("T", " ");
+    }
+
+    function collectDraftState() {
+      return {
+        title: (document.getElementById("title") as HTMLInputElement).value,
+        slug: (document.getElementById("slug") as HTMLInputElement).value,
+        excerpt: (document.getElementById("excerpt") as HTMLTextAreaElement).value,
+        categoryId: (document.getElementById("category") as HTMLSelectElement).value || "",
+        publishAt: (document.getElementById("publish-at") as HTMLInputElement).value,
+        contentMarkdown: crepe.getMarkdown(),
+        selectedTags: selectedTags.map((tag) => ({ id: tag.id, name: tag.name })),
+        seoChecklist: getSeoChecklist(),
+      };
+    }
+
+    function hasMeaningfulDraft(state: any) {
+      return Boolean(
+        state?.title?.trim() ||
+        state?.excerpt?.trim() ||
+        state?.contentMarkdown?.trim() ||
+        (state?.selectedTags || []).length,
+      );
+    }
+
+    function saveLocalDraft() {
+      const state = collectDraftState();
+      if (!hasMeaningfulDraft(state)) {
+        localStorage.removeItem(LOCAL_DRAFT_KEY);
+        setAutosaveStatus("No local backup yet.");
+        return;
+      }
+
+      localStorage.setItem(
+        LOCAL_DRAFT_KEY,
+        JSON.stringify({
+          savedAt: new Date().toISOString(),
+          state,
+        }),
+      );
+
+      setAutosaveStatus(`Local backup saved at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`);
+    }
+
+    function queueLocalAutosave() {
+      if (localAutosaveTimer) window.clearTimeout(localAutosaveTimer);
+      localAutosaveTimer = window.setTimeout(() => {
+        saveLocalDraft();
+      }, 800);
+    }
+
+    function applyDraftState(state: any) {
+      (document.getElementById("title") as HTMLInputElement).value = state.title || "";
+      (document.getElementById("slug") as HTMLInputElement).value = state.slug || "";
+      (document.getElementById("excerpt") as HTMLTextAreaElement).value = state.excerpt || "";
+      (document.getElementById("category") as HTMLSelectElement).value = state.categoryId || "";
+      (document.getElementById("publish-at") as HTMLInputElement).value = state.publishAt || "";
+      (document.getElementById("seo-intent") as HTMLInputElement).checked = !!state.seoChecklist?.intentCovered;
+      (document.getElementById("seo-originality") as HTMLInputElement).checked = !!state.seoChecklist?.originalInsight;
+      (document.getElementById("seo-experience") as HTMLInputElement).checked = !!state.seoChecklist?.firsthandExperience;
+      (document.getElementById("seo-sources") as HTMLInputElement).checked = !!state.seoChecklist?.evidenceAndSources;
+      (document.getElementById("seo-title") as HTMLInputElement).checked = !!state.seoChecklist?.clearTitleAndDescription;
+      (document.getElementById("seo-links") as HTMLInputElement).checked = !!state.seoChecklist?.internalLinksAdded;
+      (document.getElementById("seo-notes") as HTMLTextAreaElement).value = state.seoChecklist?.notes || "";
+
+      selectedTags.splice(0, selectedTags.length, ...((state.selectedTags || []).map((tag: any) => ({
+        id: tag.id,
+        name: tag.name,
+      }))));
+      renderTags();
+      crepe.editor.action(replaceAll(state.contentMarkdown || ""));
+      markDirty();
+      setAutosaveStatus("Restored local draft.", "oklch(0.5 0.15 154.449)");
+    }
+
+    function showRestoreBanner() {
+      document.getElementById("draft-restore-banner")!.style.display = "block";
+    }
+
+    function hideRestoreBanner() {
+      document.getElementById("draft-restore-banner")!.style.display = "none";
+    }
+
+    const savedDraftRaw = localStorage.getItem(LOCAL_DRAFT_KEY);
+    if (savedDraftRaw) {
+      try {
+        const savedDraft = JSON.parse(savedDraftRaw);
+        if (hasMeaningfulDraft(savedDraft.state)) {
+          showRestoreBanner();
+          document.getElementById("restore-draft-btn")?.addEventListener("click", () => {
+            applyDraftState(savedDraft.state);
+            hideRestoreBanner();
+          });
+          document.getElementById("discard-draft-btn")?.addEventListener("click", () => {
+            localStorage.removeItem(LOCAL_DRAFT_KEY);
+            hideRestoreBanner();
+            setAutosaveStatus("Discarded local backup.");
+          });
+        }
+      } catch {
+        localStorage.removeItem(LOCAL_DRAFT_KEY);
+      }
+    }
+
+    function registerDirtyInput(id: string, eventName = "input") {
+      document.getElementById(id)?.addEventListener(eventName, () => {
+        markDirty();
+        queueLocalAutosave();
+      });
+    }
+
+    registerDirtyInput("title");
+    registerDirtyInput("slug");
+    registerDirtyInput("excerpt");
+    registerDirtyInput("category", "change");
+    registerDirtyInput("publish-at", "change");
+    registerDirtyInput("seo-intent", "change");
+    registerDirtyInput("seo-originality", "change");
+    registerDirtyInput("seo-experience", "change");
+    registerDirtyInput("seo-sources", "change");
+    registerDirtyInput("seo-title", "change");
+    registerDirtyInput("seo-links", "change");
+    registerDirtyInput("seo-notes");
+
+    window.addEventListener("beforeunload", (event) => {
+      if (!dirty || isSubmitting) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+
     // ── Auto slug from title ──
     document.getElementById("title")?.addEventListener("input", (e) => {
       (document.getElementById("slug") as HTMLInputElement).value =
@@ -518,12 +692,14 @@ try {
     });
 
     // ── Save ──
-    async function savePost(publish: boolean) {
+    async function savePost(action: "draft" | "publish" | "schedule") {
       const title = (document.getElementById("title") as HTMLInputElement).value;
       const slug = (document.getElementById("slug") as HTMLInputElement).value;
       const excerpt = (document.getElementById("excerpt") as HTMLTextAreaElement).value;
       const contentMarkdown = crepe.getMarkdown();
       const categoryId = (document.getElementById("category") as HTMLSelectElement).value || null;
+      const publishAtRaw = (document.getElementById("publish-at") as HTMLInputElement).value;
+      const publishAt = publishAtRaw ? toUtcSql(publishAtRaw) : null;
       const tagIds = getSelectedTagIds();
       const seoChecklist = getSeoChecklist();
       const status = document.getElementById("form-status")!;
@@ -542,6 +718,15 @@ try {
         return;
       }
 
+      if (action === "schedule" && !publishAt) {
+        status.textContent = "Choose a schedule time first.";
+        status.style.color = "var(--color-destructive)";
+        status.style.display = "block";
+        return;
+      }
+
+      isSubmitting = true;
+
       try {
         const res = await fetch(`/graphql`, {
           method: "POST",
@@ -557,7 +742,7 @@ try {
 
         const postId = json.data.createPost.id;
 
-        if (publish) {
+        if (action === "publish") {
           await fetch(`/graphql`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -567,21 +752,38 @@ try {
               variables: { id: postId },
             }),
           });
+        } else if (action === "schedule") {
+          const scheduleRes = await fetch(`/graphql`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({
+              query: `mutation SchedulePost($id: String!, $publishAt: String!) { schedulePost(id: $id, publishAt: $publishAt) { id } }`,
+              variables: { id: postId, publishAt },
+            }),
+          });
+          const scheduleJson = await scheduleRes.json();
+          if (scheduleJson.errors) throw new Error(scheduleJson.errors[0].message);
         }
 
+        localStorage.removeItem(LOCAL_DRAFT_KEY);
+        dirty = false;
         window.location.href = "/admin/posts";
       } catch (err: any) {
         status.textContent = `Error: ${err.message}`;
         status.style.color = "var(--color-destructive)";
         status.style.display = "block";
+      } finally {
+        isSubmitting = false;
       }
     }
 
     document.getElementById("post-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      savePost(false);
+      savePost("draft");
     });
-    document.getElementById("publish-btn")?.addEventListener("click", () => savePost(true));
+    document.getElementById("schedule-btn")?.addEventListener("click", () => savePost("schedule"));
+    document.getElementById("publish-btn")?.addEventListener("click", () => savePost("publish"));
   </script>
 
   <!-- Milkdown theme overrides to match the admin design -->

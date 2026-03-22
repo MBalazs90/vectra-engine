@@ -67,23 +67,32 @@ pub struct SearchResultItem {
 #[Object]
 impl QueryRoot {
     /// List posts with optional filtering and pagination.
+    #[allow(clippy::too_many_arguments)]
     async fn posts(
         &self,
         ctx: &Context<'_>,
         status: Option<PostStatus>,
         category_slug: Option<String>,
         tag_slug: Option<String>,
+        search: Option<String>,
+        sort_field: Option<PostSortField>,
+        sort_direction: Option<SortDirection>,
         #[graphql(default = 20)] limit: i32,
         #[graphql(default = 0)] offset: i32,
     ) -> Result<PostConnection> {
         let db = ctx.data::<DynDb>()?;
         Ok(post_service::list_posts(
             db,
-            status,
-            category_slug,
-            tag_slug,
-            limit as i64,
-            offset as i64,
+            post_service::ListPostsOptions {
+                status,
+                category_slug,
+                tag_slug,
+                search,
+                sort_field,
+                sort_direction,
+                limit: limit as i64,
+                offset: offset as i64,
+            },
         )
         .await?)
     }
@@ -91,7 +100,14 @@ impl QueryRoot {
     /// Get a single post by slug.
     async fn post(&self, ctx: &Context<'_>, slug: String) -> Result<Option<Post>> {
         let db = ctx.data::<DynDb>()?;
-        Ok(post_service::get_post_by_slug(db, &slug).await?)
+        let post = post_service::get_post_by_slug(db, &slug).await?;
+        Ok(post.and_then(|post| {
+            if post.status == PostStatus::Published {
+                Some(post)
+            } else {
+                None
+            }
+        }))
     }
 
     /// Get a single post by ID (for admin editing).
@@ -123,15 +139,77 @@ impl QueryRoot {
         require_auth(ctx)?;
         let db = ctx.data::<DynDb>()?;
 
-        let total_posts = post_service::list_posts(db, None, None, None, 1, 0).await?;
-        let published_posts =
-            post_service::list_posts(db, Some(PostStatus::Published), None, None, 1, 0).await?;
-        let draft_posts =
-            post_service::list_posts(db, Some(PostStatus::Draft), None, None, 1, 0).await?;
-        let recent_drafts =
-            post_service::list_posts(db, Some(PostStatus::Draft), None, None, 5, 0).await?;
-        let recent_published =
-            post_service::list_posts(db, Some(PostStatus::Published), None, None, 5, 0).await?;
+        let total_posts = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                limit: 1,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let published_posts = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                status: Some(PostStatus::Published),
+                limit: 1,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let scheduled_posts = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                status: Some(PostStatus::Scheduled),
+                limit: 1,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let draft_posts = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                status: Some(PostStatus::Draft),
+                limit: 1,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let recent_drafts = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                status: Some(PostStatus::Draft),
+                limit: 5,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let recent_published = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                status: Some(PostStatus::Published),
+                limit: 5,
+                offset: 0,
+                ..Default::default()
+            },
+        )
+        .await?;
+        let recent_scheduled = post_service::list_posts(
+            db,
+            post_service::ListPostsOptions {
+                status: Some(PostStatus::Scheduled),
+                limit: 5,
+                offset: 0,
+                sort_field: Some(PostSortField::PublishedAt),
+                sort_direction: Some(SortDirection::Asc),
+                ..Default::default()
+            },
+        )
+        .await?;
         let categories = post_service::list_categories(db).await?;
         let tags = post_service::list_tags(db).await?;
 
@@ -157,11 +235,13 @@ impl QueryRoot {
             counts: AdminDashboardCounts {
                 total_posts: total_posts.total_count,
                 published_posts: published_posts.total_count,
+                scheduled_posts: scheduled_posts.total_count,
                 draft_posts: draft_posts.total_count,
                 categories: categories.len() as i64,
                 tags: tags.len() as i64,
             },
             recent_drafts: recent_drafts.nodes,
+            recent_scheduled: recent_scheduled.nodes,
             recent_published: recent_published.nodes,
             traffic: AdminTrafficSnapshot {
                 total_views: traffic_summary.total_views,
@@ -179,6 +259,17 @@ impl QueryRoot {
                 environment,
             },
         })
+    }
+
+    async fn post_revisions(
+        &self,
+        ctx: &Context<'_>,
+        post_id: String,
+        #[graphql(default = 10)] limit: i32,
+    ) -> Result<Vec<PostRevision>> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+        Ok(post_service::list_post_revisions(db, &post_id, limit as i64).await?)
     }
 
     /// Suggest SEO-friendly tags for an article draft (requires authentication).

@@ -52,6 +52,7 @@ pub struct Post {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
 pub enum PostStatus {
     Draft,
+    Scheduled,
     Published,
 }
 
@@ -59,16 +60,33 @@ impl PostStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
             PostStatus::Draft => "draft",
+            PostStatus::Scheduled => "scheduled",
             PostStatus::Published => "published",
         }
     }
 
     pub fn from_str(s: &str) -> Self {
         match s {
+            "scheduled" => PostStatus::Scheduled,
             "published" => PostStatus::Published,
             _ => PostStatus::Draft,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+pub enum PostSortField {
+    CreatedAt,
+    UpdatedAt,
+    PublishedAt,
+    Title,
+    Status,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+pub enum SortDirection {
+    Asc,
+    Desc,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -107,6 +125,7 @@ pub struct TagSuggestion {
 pub struct AdminDashboardCounts {
     pub total_posts: i64,
     pub published_posts: i64,
+    pub scheduled_posts: i64,
     pub draft_posts: i64,
     pub categories: i64,
     pub tags: i64,
@@ -135,9 +154,48 @@ pub struct AdminSiteHealth {
 pub struct AdminDashboard {
     pub counts: AdminDashboardCounts,
     pub recent_drafts: Vec<Post>,
+    pub recent_scheduled: Vec<Post>,
     pub recent_published: Vec<Post>,
     pub traffic: AdminTrafficSnapshot,
     pub health: AdminSiteHealth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
+pub enum PostRevisionKind {
+    Autosave,
+    Manual,
+}
+
+impl PostRevisionKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PostRevisionKind::Autosave => "autosave",
+            PostRevisionKind::Manual => "manual",
+        }
+    }
+
+    pub fn from_str(value: &str) -> Self {
+        match value {
+            "autosave" => PostRevisionKind::Autosave,
+            _ => PostRevisionKind::Manual,
+        }
+    }
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct PostRevision {
+    pub id: String,
+    pub post_id: String,
+    pub title: String,
+    pub slug: String,
+    pub content_markdown: String,
+    pub excerpt: String,
+    pub category_id: Option<String>,
+    pub tag_ids: Vec<String>,
+    pub seo_checklist: Option<SeoChecklist>,
+    pub source_status: PostStatus,
+    pub kind: PostRevisionKind,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, SimpleObject)]
@@ -145,6 +203,11 @@ pub struct PostConnection {
     pub nodes: Vec<Post>,
     pub total_count: i64,
     pub has_next_page: bool,
+}
+
+#[derive(Debug, Clone, SimpleObject)]
+pub struct BulkMutationResult {
+    pub affected_count: i64,
 }
 
 #[derive(Debug, InputObject)]

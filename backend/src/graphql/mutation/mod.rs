@@ -269,6 +269,25 @@ impl PostMutation {
         Ok(post_service::delete_post(db, &id).await?)
     }
 
+    /// Duplicate a post into a new draft (requires authentication).
+    async fn duplicate_post(&self, ctx: &Context<'_>, id: String) -> Result<Post> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+        let post = post_service::duplicate_post(db, &id).await?;
+
+        spawn_embedding_sync(
+            ctx,
+            db,
+            post.id.clone(),
+            post.title.clone(),
+            post.slug.clone(),
+            post.content_markdown.clone(),
+            post.status.as_str().to_string(),
+        );
+
+        Ok(post)
+    }
+
     /// Publish a draft post (requires authentication).
     async fn publish_post(&self, ctx: &Context<'_>, id: String) -> Result<Post> {
         require_auth(ctx)?;
@@ -292,11 +311,128 @@ impl PostMutation {
         Ok(post)
     }
 
+    /// Schedule a post for future publication (requires authentication).
+    async fn schedule_post(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        publish_at: String,
+    ) -> Result<Post> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+        let post = post_service::schedule_post(db, &id, &publish_at).await?;
+
+        spawn_embedding_sync(
+            ctx,
+            db,
+            post.id.clone(),
+            post.title.clone(),
+            post.slug.clone(),
+            post.content_markdown.clone(),
+            post.status.as_str().to_string(),
+        );
+
+        Ok(post)
+    }
+
+    /// Save a post revision snapshot without updating the live post.
+    async fn save_post_revision(
+        &self,
+        ctx: &Context<'_>,
+        id: String,
+        input: UpdatePostInput,
+        kind: Option<PostRevisionKind>,
+    ) -> Result<PostRevision> {
+        require_auth(ctx)?;
+        if let Some(ref t) = input.title {
+            validate_title(t)?;
+        }
+        if let Some(ref s) = input.slug {
+            validate_slug(s)?;
+        }
+        if let Some(ref c) = input.content_markdown
+            && c.len() > MAX_CONTENT_SIZE
+        {
+            return Err("Content too large (max 2MB)".into());
+        }
+        let db = ctx.data::<DynDb>()?;
+        if let Some(ref slug) = input.slug
+            && post_service::post_slug_taken(db, slug, Some(&id)).await?
+        {
+            let suggestion = post_service::suggest_available_post_slug(db, slug, Some(&id)).await?;
+            return Err(format!("Slug '{}' already exists. Try '{}'.", slug, suggestion).into());
+        }
+
+        Ok(post_service::save_post_revision(
+            db,
+            &id,
+            input,
+            kind.unwrap_or(PostRevisionKind::Autosave),
+        )
+        .await?)
+    }
+
+    /// Publish multiple posts (requires authentication).
+    async fn bulk_publish_posts(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<String>,
+    ) -> Result<BulkMutationResult> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+
+        for id in &ids {
+            if let Ok(Some(post)) = post_service::get_post_by_id(db, id).await {
+                spawn_embedding_sync(
+                    ctx,
+                    db,
+                    post.id.clone(),
+                    post.title.clone(),
+                    post.slug.clone(),
+                    post.content_markdown.clone(),
+                    PostStatus::Published.as_str().to_string(),
+                );
+            }
+        }
+
+        let affected_count = post_service::bulk_publish_posts(db, &ids).await?;
+        Ok(BulkMutationResult { affected_count })
+    }
+
     /// Unpublish a post (requires authentication).
     async fn unpublish_post(&self, ctx: &Context<'_>, id: String) -> Result<Post> {
         require_auth(ctx)?;
         let db = ctx.data::<DynDb>()?;
         Ok(post_service::unpublish_post(db, &id).await?)
+    }
+
+    /// Unpublish multiple posts (requires authentication).
+    async fn bulk_unpublish_posts(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<String>,
+    ) -> Result<BulkMutationResult> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+        let affected_count = post_service::bulk_unpublish_posts(db, &ids).await?;
+        Ok(BulkMutationResult { affected_count })
+    }
+
+    /// Delete multiple posts (requires authentication).
+    async fn bulk_delete_posts(
+        &self,
+        ctx: &Context<'_>,
+        ids: Vec<String>,
+    ) -> Result<BulkMutationResult> {
+        require_auth(ctx)?;
+        let db = ctx.data::<DynDb>()?;
+
+        for id in &ids {
+            spawn_embedding_delete(ctx, db, id.clone());
+        }
+
+        let affected_count = post_service::bulk_delete_posts(db, &ids).await?;
+        Ok(BulkMutationResult { affected_count })
     }
 
     /// Create a new category (requires authentication).

@@ -6,6 +6,9 @@ export const POSTS_QUERY = `
     $status: PostStatus
     $categorySlug: String
     $tagSlug: String
+    $search: String
+    $sortField: PostSortField
+    $sortDirection: SortDirection
     $limit: Int
     $offset: Int
   ) {
@@ -13,6 +16,9 @@ export const POSTS_QUERY = `
       status: $status
       categorySlug: $categorySlug
       tagSlug: $tagSlug
+      search: $search
+      sortField: $sortField
+      sortDirection: $sortDirection
       limit: $limit
       offset: $offset
     ) {
@@ -36,6 +42,7 @@ export const POSTS_QUERY = `
         }
         publishedAt
         createdAt
+        updatedAt
       }
       totalCount
       hasNextPage
@@ -103,6 +110,7 @@ export const ADMIN_DASHBOARD_QUERY = `
       counts {
         totalPosts
         publishedPosts
+        scheduledPosts
         draftPosts
         categories
         tags
@@ -113,6 +121,14 @@ export const ADMIN_DASHBOARD_QUERY = `
         slug
         excerpt
         createdAt
+        updatedAt
+      }
+      recentScheduled {
+        id
+        title
+        slug
+        excerpt
+        publishedAt
         updatedAt
       }
       recentPublished {
@@ -142,6 +158,33 @@ export const ADMIN_DASHBOARD_QUERY = `
   }
 `;
 
+export const POST_REVISIONS_QUERY = `
+  query PostRevisions($postId: String!, $limit: Int) {
+    postRevisions(postId: $postId, limit: $limit) {
+      id
+      postId
+      title
+      slug
+      contentMarkdown
+      excerpt
+      categoryId
+      tagIds
+      seoChecklist {
+        intentCovered
+        originalInsight
+        firsthandExperience
+        evidenceAndSources
+        clearTitleAndDescription
+        internalLinksAdded
+        notes
+      }
+      sourceStatus
+      kind
+      createdAt
+    }
+  }
+`;
+
 export const CREATE_POST_MUTATION = `
   mutation CreatePost($input: CreatePostInput!) {
     createPost(input: $input) {
@@ -166,11 +209,73 @@ export const DELETE_POST_MUTATION = `
   }
 `;
 
+export const DUPLICATE_POST_MUTATION = `
+  mutation DuplicatePost($id: String!) {
+    duplicatePost(id: $id) {
+      id
+      slug
+    }
+  }
+`;
+
 export const PUBLISH_POST_MUTATION = `
   mutation PublishPost($id: String!) {
     publishPost(id: $id) {
       id
       status
+    }
+  }
+`;
+
+export const SCHEDULE_POST_MUTATION = `
+  mutation SchedulePost($id: String!, $publishAt: String!) {
+    schedulePost(id: $id, publishAt: $publishAt) {
+      id
+      status
+      publishedAt
+    }
+  }
+`;
+
+export const SAVE_POST_REVISION_MUTATION = `
+  mutation SavePostRevision($id: String!, $input: UpdatePostInput!, $kind: PostRevisionKind) {
+    savePostRevision(id: $id, input: $input, kind: $kind) {
+      id
+      kind
+      createdAt
+    }
+  }
+`;
+
+export const UNPUBLISH_POST_MUTATION = `
+  mutation UnpublishPost($id: String!) {
+    unpublishPost(id: $id) {
+      id
+      status
+    }
+  }
+`;
+
+export const BULK_PUBLISH_POSTS_MUTATION = `
+  mutation BulkPublishPosts($ids: [String!]!) {
+    bulkPublishPosts(ids: $ids) {
+      affectedCount
+    }
+  }
+`;
+
+export const BULK_UNPUBLISH_POSTS_MUTATION = `
+  mutation BulkUnpublishPosts($ids: [String!]!) {
+    bulkUnpublishPosts(ids: $ids) {
+      affectedCount
+    }
+  }
+`;
+
+export const BULK_DELETE_POSTS_MUTATION = `
+  mutation BulkDeletePosts($ids: [String!]!) {
+    bulkDeletePosts(ids: $ids) {
+      affectedCount
     }
   }
 `;

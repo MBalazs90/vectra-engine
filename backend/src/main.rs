@@ -18,6 +18,7 @@ use axum::{
 };
 use axum_extra::extract::Multipart;
 use time::Duration;
+use tokio::time::Duration as TokioDuration;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -29,6 +30,7 @@ use auth::webauthn::build_webauthn;
 use config::Config;
 use db::LocalSqliteClient;
 use graphql::schema::{BlogSchema, build_schema};
+use graphql::types::PostStatus;
 use pinecone::client::PineconeClient;
 use services::embedding::EmbeddingService;
 
@@ -351,6 +353,70 @@ async fn health() -> &'static str {
     "ok"
 }
 
+fn spawn_scheduled_publish_worker(
+    db: db::DynDb,
+    embedding_svc: Option<Arc<EmbeddingService>>,
+    ai_metadata_svc: Option<Arc<services::ai_metadata::AiMetadataService>>,
+) {
+    tokio::spawn(async move {
+        loop {
+            match services::post_service::publish_due_scheduled_posts(&db).await {
+                Ok(posts) => {
+                    for post in posts {
+                        tracing::info!(post_id = %post.id, slug = %post.slug, "Published scheduled post");
+
+                        if let Some(svc) = embedding_svc.as_ref()
+                            && let Err(err) = svc
+                                .sync_post(
+                                    &db,
+                                    &post.id,
+                                    &post.title,
+                                    &post.slug,
+                                    &post.content_markdown,
+                                    PostStatus::Published.as_str(),
+                                )
+                                .await
+                        {
+                            tracing::error!(post_id = %post.id, error = %err, "Failed to sync embeddings for scheduled post");
+                        }
+
+                        if let Some(svc) = ai_metadata_svc.as_ref() {
+                            let author = post
+                                .author
+                                .as_ref()
+                                .map(|a| a.display_name.clone())
+                                .unwrap_or_else(|| "Author".to_string());
+                            let site_url = std::env::var("RP_ORIGIN")
+                                .unwrap_or_else(|_| "http://localhost:4321".into());
+
+                            if let Err(err) = svc
+                                .generate_and_save(
+                                    &db,
+                                    &post.id,
+                                    &post.title,
+                                    &post.excerpt,
+                                    &post.content_markdown,
+                                    &post.slug,
+                                    &author,
+                                    &site_url,
+                                )
+                                .await
+                            {
+                                tracing::error!(post_id = %post.id, error = %err, "Failed to generate AI metadata for scheduled post");
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    tracing::error!(error = %err, "Scheduled publish worker failed");
+                }
+            }
+
+            tokio::time::sleep(TokioDuration::from_secs(15)).await;
+        }
+    });
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
@@ -424,6 +490,8 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!("AI metadata generation enabled.");
         Arc::new(services::ai_metadata::AiMetadataService::new(key))
     });
+
+    spawn_scheduled_publish_worker(db.clone(), embedding_svc.clone(), ai_metadata_svc.clone());
 
     // Build GraphQL schema
     let is_production = config.is_production();

@@ -124,6 +124,26 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_web_vitals_page_metric ON web_vitals(page_path, metric_name);
     CREATE INDEX IF NOT EXISTS idx_web_vitals_hash_created ON web_vitals(visitor_hash, created_at);
     ",
+    // Migration 8: Post revisions and autosave snapshots
+    "
+    CREATE TABLE IF NOT EXISTS post_revisions (
+        id TEXT PRIMARY KEY,
+        post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        content_markdown TEXT NOT NULL DEFAULT '',
+        excerpt TEXT NOT NULL DEFAULT '',
+        category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+        tag_ids_json TEXT NOT NULL DEFAULT '[]',
+        seo_checklist_json TEXT,
+        source_status TEXT NOT NULL DEFAULT 'draft',
+        revision_kind TEXT NOT NULL DEFAULT 'manual',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_post_revisions_post_created ON post_revisions(post_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_post_revisions_post_kind ON post_revisions(post_id, revision_kind, created_at DESC);
+    ",
 ];
 
 pub async fn run_migrations(db: &dyn DbClient) -> anyhow::Result<()> {

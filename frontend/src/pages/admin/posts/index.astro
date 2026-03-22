@@ -2,30 +2,131 @@
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import { getSessionUser } from "../../../lib/admin-auth";
 import { loginUrl } from "../../../lib/gate";
-import { client } from "../../../lib/graphql-client";
-import { POSTS_QUERY } from "../../../lib/queries";
+import { getAuthenticatedClient } from "../../../lib/graphql-client";
+import { ADMIN_DASHBOARD_QUERY, POSTS_QUERY } from "../../../lib/queries";
 
-const user = await getSessionUser(Astro.request.headers.get("cookie"));
-if (!user) return Astro.redirect(loginUrl());
+const cookie = Astro.request.headers.get("cookie");
+const user = await getSessionUser(cookie);
+if (!user || !cookie) return Astro.redirect(loginUrl());
+
+const authClient = getAuthenticatedClient(cookie);
+const url = new URL(Astro.request.url);
+const search = url.searchParams.get("q")?.trim() || "";
+const statusParam = (url.searchParams.get("status") || "all").toLowerCase();
+const sortFieldParam = (url.searchParams.get("sortField") || "UPDATED_AT").toUpperCase();
+const sortDirectionParam = (url.searchParams.get("sortDirection") || "DESC").toUpperCase();
+const pageParam = Number.parseInt(url.searchParams.get("page") || "1", 10);
+const page = Number.isFinite(pageParam) && pageParam > 0 ? pageParam : 1;
+const perPage = 20;
+const offset = (page - 1) * perPage;
+
+const statusValue =
+  statusParam === "published"
+    ? "PUBLISHED"
+    : statusParam === "scheduled"
+      ? "SCHEDULED"
+    : statusParam === "draft"
+      ? "DRAFT"
+      : undefined;
+const sortField = ["CREATED_AT", "UPDATED_AT", "PUBLISHED_AT", "TITLE", "STATUS"].includes(sortFieldParam)
+  ? sortFieldParam
+  : "UPDATED_AT";
+const sortDirection = ["ASC", "DESC"].includes(sortDirectionParam) ? sortDirectionParam : "DESC";
 
 let posts: any[] = [];
 let totalCount = 0;
+let hasNextPage = false;
+let counts = {
+  totalPosts: 0,
+  publishedPosts: 0,
+  scheduledPosts: 0,
+  draftPosts: 0,
+};
 
 try {
-  const data: any = await client.request(POSTS_QUERY, { limit: 50, offset: 0 });
-  posts = data.posts.nodes;
-  totalCount = data.posts.totalCount;
+  const [postsData, dashboardData]: any = await Promise.all([
+    authClient.request(POSTS_QUERY, {
+      status: statusValue,
+      search: search || undefined,
+      sortField,
+      sortDirection,
+      limit: perPage,
+      offset,
+    }),
+    authClient.request(ADMIN_DASHBOARD_QUERY, { trafficDays: 7 }),
+  ]);
+
+  posts = postsData.posts.nodes;
+  totalCount = postsData.posts.totalCount;
+  hasNextPage = postsData.posts.hasNextPage;
+  counts = dashboardData.adminDashboard.counts;
 } catch (e) {
-  console.error("Failed to fetch posts:", e);
+  console.error("Failed to fetch admin posts data:", e);
+}
+
+const totalPages = Math.max(1, Math.ceil(totalCount / perPage));
+const pageStart = totalCount === 0 ? 0 : offset + 1;
+const pageEnd = totalCount === 0 ? 0 : Math.min(offset + posts.length, totalCount);
+
+function buildUrl(overrides: Record<string, string | number | undefined>) {
+  const next = new URLSearchParams(url.searchParams);
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined || value === "" || value === "all") {
+      next.delete(key);
+    } else {
+      next.set(key, String(value));
+    }
+  }
+  const query = next.toString();
+  return query ? `/admin/posts?${query}` : "/admin/posts";
+}
+
+const tabs = [
+  { label: "All", key: "all", count: counts.totalPosts },
+  { label: "Published", key: "published", count: counts.publishedPosts },
+  { label: "Scheduled", key: "scheduled", count: counts.scheduledPosts },
+  { label: "Drafts", key: "draft", count: counts.draftPosts },
+];
+
+const sortOptions = [
+  { label: "Last updated", field: "UPDATED_AT", direction: "DESC" },
+  { label: "Created date", field: "CREATED_AT", direction: "DESC" },
+  { label: "Publish date", field: "PUBLISHED_AT", direction: "DESC" },
+  { label: "Title A-Z", field: "TITLE", direction: "ASC" },
+  { label: "Status", field: "STATUS", direction: "ASC" },
+];
+
+const selectedSort = sortOptions.find(
+  (option) => option.field === sortField && option.direction === sortDirection,
+) || sortOptions[0];
+
+function formatDate(value?: string | null) {
+  if (!value) return "—";
+  const normalized = value.includes("T") ? value : value.replace(" ", "T") + "Z";
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return value.split(" ")[0] || value;
+  return date.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }
 ---
 
-<AdminLayout title="Posts" description={`${totalCount} total posts.`} user={user}>
-  <div class="flex items-center justify-between mb-4">
-    <div class="tab-list">
-      <button class="tab active">All ({totalCount})</button>
+<AdminLayout title="Posts" description={`${totalCount} matching posts.`} user={user}>
+  <div class="posts-toolbar">
+    <div class="tab-list" role="tablist" aria-label="Post filters">
+      {tabs.map((tab) => (
+        <a
+          href={buildUrl({ status: tab.key, page: 1 })}
+          class:list={["tab", statusParam === tab.key && "active"]}
+        >
+          {tab.label} ({tab.count})
+        </a>
+      ))}
     </div>
-    <div style="display: flex; gap: 0.5rem;">
+
+    <div class="posts-toolbar-actions">
       <a href="/admin/posts/import" class="btn-secondary">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
         Import .md
@@ -37,54 +138,110 @@ try {
     </div>
   </div>
 
-  <div class="card" style="padding: 0;">
+  <form method="GET" class="posts-filters card">
+    {statusParam !== "all" && <input type="hidden" name="status" value={statusParam} />}
+    <div class="posts-search">
+      <label for="post-search" class="field-label">Search</label>
+      <input id="post-search" type="search" name="q" value={search} placeholder="Title, slug, or excerpt" />
+    </div>
+    <div class="posts-sort">
+      <label for="sort-select" class="field-label">Sort</label>
+      <select id="sort-select" name="sortKey">
+        {sortOptions.map((option) => (
+          <option value={`${option.field}:${option.direction}`} selected={option.field === selectedSort.field && option.direction === selectedSort.direction}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </div>
+    <div class="posts-filter-actions">
+      <button type="submit" class="btn-secondary">Apply</button>
+      <a href={buildUrl({ q: undefined, sortField: "UPDATED_AT", sortDirection: "DESC", page: 1 })} class="btn-ghost">Reset</a>
+    </div>
+  </form>
+
+  <div class="posts-summary-row">
+    <div class="text-[var(--color-muted-foreground)] text-sm">
+      Showing {pageStart}-{pageEnd} of {totalCount}
+    </div>
+    <div id="bulk-feedback" class="text-sm text-[var(--color-muted-foreground)]"></div>
+  </div>
+
+  <div class="card posts-table-card">
+    <div class="bulk-bar" id="bulk-bar">
+      <div class="bulk-bar-left">
+        <strong id="selected-count">0 selected</strong>
+        <span class="text-[var(--color-muted-foreground)]">Apply an action to the selected posts.</span>
+      </div>
+      <div class="bulk-bar-right">
+        <select id="bulk-action" class="bulk-select">
+          <option value="">Bulk actions</option>
+          <option value="publish">Publish</option>
+          <option value="unpublish">Move to draft</option>
+          <option value="delete">Delete</option>
+        </select>
+        <button type="button" id="bulk-apply" class="btn-secondary" disabled>Apply</button>
+      </div>
+    </div>
+
     {posts.length === 0 ? (
-      <div style="padding: 3rem; text-align: center; color: var(--color-muted-foreground);">
-        No posts found.
+      <div class="empty-state">
+        <p>No posts found for the current filters.</p>
       </div>
     ) : (
-      <table class="data-table">
+      <table class="data-table posts-table">
         <thead>
           <tr>
+            <th style="width: 2.5rem;">
+              <input type="checkbox" id="select-all-posts" aria-label="Select all posts on this page" />
+            </th>
             <th>Title</th>
             <th>Status</th>
             <th>Category</th>
-            <th>Created</th>
-            <th style="width: 6rem; text-align: right;">Actions</th>
+            <th>Updated</th>
+            <th>Published</th>
+            <th style="text-align: right; width: 11rem;">Actions</th>
           </tr>
         </thead>
         <tbody>
           {posts.map((post) => (
-            <tr>
-              <td><span class="font-medium">{post.title}</span></td>
+            <tr class="post-row" data-post-id={post.id}>
               <td>
-                <span class:list={["badge", post.status === "PUBLISHED" ? "badge-success" : "badge-warning"]}>
-                  {post.status === "PUBLISHED" ? "Published" : "Draft"}
+                <input type="checkbox" class="post-select" value={post.id} aria-label={`Select ${post.title}`} />
+              </td>
+              <td>
+                <div class="post-title-cell">
+                  <a href={`/admin/posts/${post.id}`} class="post-title-link">{post.title}</a>
+                  <div class="post-meta-line">
+                    <span>/{post.slug}</span>
+                    {post.excerpt ? <span class="post-meta-separator">•</span> : null}
+                    {post.excerpt ? <span>{post.excerpt.slice(0, 96)}</span> : null}
+                  </div>
+                </div>
+              </td>
+              <td>
+                <span class:list={[
+                  "badge",
+                  post.status === "PUBLISHED"
+                    ? "badge-success"
+                    : "badge-warning",
+                ]}>
+                  {post.status === "PUBLISHED"
+                    ? "Published"
+                    : post.status === "SCHEDULED"
+                      ? "Scheduled"
+                      : "Draft"}
                 </span>
               </td>
               <td class="text-[var(--color-muted-foreground)]">{post.category?.name || "—"}</td>
-              <td class="text-[var(--color-muted-foreground)]">{post.createdAt?.split("T")[0]}</td>
-              <td style="text-align: right;">
-                <div style="display: inline-flex; gap: 0.25rem;">
-                  {/* Edit */}
-                  <a
-                    href={`/admin/posts/${post.id}`}
-                    class="btn-ghost"
-                    title="Edit post"
-                    style="min-width: 2rem; min-height: 2rem; padding: 0.375rem;"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
-                  </a>
-                  {/* Delete */}
-                  <button
-                    class="btn-ghost delete-post-btn"
-                    data-post-id={post.id}
-                    data-post-title={post.title}
-                    title="Delete post"
-                    style="min-width: 2rem; min-height: 2rem; padding: 0.375rem; color: var(--color-destructive);"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-                  </button>
+              <td class="text-[var(--color-muted-foreground)]">{formatDate(post.updatedAt || post.createdAt)}</td>
+              <td class="text-[var(--color-muted-foreground)]">{formatDate(post.publishedAt)}</td>
+              <td>
+                <div class="row-actions">
+                  <a href={`/admin/posts/${post.id}`} class="row-action">Edit</a>
+                  {post.status === "PUBLISHED" ? <a href={`/posts/${post.slug}`} class="row-action" target="_blank" rel="noreferrer">View</a> : <span class="row-action row-action-disabled">View</span>}
+                  <button type="button" class="row-action row-action-button duplicate-post-btn" data-post-id={post.id}>Duplicate</button>
+                  <button type="button" class="row-action row-action-button delete-post-btn row-action-danger" data-post-id={post.id} data-post-title={post.title}>Delete</button>
                 </div>
               </td>
             </tr>
@@ -94,58 +251,354 @@ try {
     )}
   </div>
 
-  <!-- Delete confirmation dialog -->
-  <dialog id="delete-dialog" style="border: 1px solid var(--color-border); border-radius: var(--radius); padding: 1.5rem; max-width: 24rem; background: var(--color-card); color: var(--color-card-foreground); position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0;">
-    <h3 style="font-size: 1rem; font-weight: 600; margin-bottom: 0.5rem;">Delete post?</h3>
-    <p style="font-size: 0.875rem; color: var(--color-muted-foreground); margin-bottom: 1rem;">
-      This will permanently delete "<span id="delete-post-title"></span>". This action cannot be undone.
-    </p>
-    <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
-      <button id="delete-cancel" class="btn-secondary" style="min-height: 2.25rem;">Cancel</button>
-      <button id="delete-confirm" class="btn-primary" style="min-height: 2.25rem; background: var(--color-destructive);">Delete</button>
+  <div class="pagination-row">
+    <div class="text-[var(--color-muted-foreground)] text-sm">Page {page} of {totalPages}</div>
+    <div class="pagination-actions">
+      {page > 1 ? (
+        <a class="btn-secondary" href={buildUrl({ page: page - 1 })}>Previous</a>
+      ) : (
+        <span class="btn-secondary pagination-disabled">Previous</span>
+      )}
+      {hasNextPage ? (
+        <a class="btn-secondary" href={buildUrl({ page: page + 1 })}>Next</a>
+      ) : (
+        <span class="btn-secondary pagination-disabled">Next</span>
+      )}
     </div>
-  </dialog>
+  </div>
 
-  <script>
-    let deletePostId = "";
+  <script is:inline>
+    const GRAPHQL_ENDPOINT = "/graphql";
+    const queryParams = new URLSearchParams(window.location.search);
+    const sortSelect = document.getElementById("sort-select");
+    const searchForm = document.querySelector(".posts-filters");
+    const bulkBar = document.getElementById("bulk-bar");
+    const bulkAction = document.getElementById("bulk-action");
+    const bulkApply = document.getElementById("bulk-apply");
+    const bulkFeedback = document.getElementById("bulk-feedback");
+    const selectedCount = document.getElementById("selected-count");
+    const selectAll = document.getElementById("select-all-posts");
+    const rowCheckboxes = Array.from(document.querySelectorAll(".post-select"));
 
-    document.querySelectorAll<HTMLButtonElement>(".delete-post-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        deletePostId = btn.dataset.postId || "";
-        const title = btn.dataset.postTitle || "";
-        document.getElementById("delete-post-title")!.textContent = title;
-        (document.getElementById("delete-dialog") as HTMLDialogElement).showModal();
+    sortSelect?.addEventListener("change", () => {
+      searchForm?.requestSubmit();
+    });
+
+    searchForm?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
+      const sortKey = String(formData.get("sortKey") || "UPDATED_AT:DESC");
+      const [sortField, sortDirection] = sortKey.split(":");
+      const q = String(formData.get("q") || "").trim();
+      const next = new URLSearchParams(window.location.search);
+      if (q) next.set("q", q); else next.delete("q");
+      next.set("sortField", sortField);
+      next.set("sortDirection", sortDirection);
+      next.set("page", "1");
+      window.location.href = `/admin/posts?${next.toString()}`;
+    });
+
+    function getSelectedIds() {
+      return rowCheckboxes.filter((input) => input.checked).map((input) => input.value);
+    }
+
+    function syncBulkState() {
+      const selected = getSelectedIds();
+      selectedCount.textContent = `${selected.length} selected`;
+      bulkBar?.classList.toggle("bulk-bar-active", selected.length > 0);
+      if (bulkApply) {
+        bulkApply.disabled = selected.length === 0 || !bulkAction?.value;
+      }
+      if (selectAll) {
+        const allChecked = rowCheckboxes.length > 0 && selected.length === rowCheckboxes.length;
+        selectAll.checked = allChecked;
+        selectAll.indeterminate = selected.length > 0 && selected.length < rowCheckboxes.length;
+      }
+    }
+
+    selectAll?.addEventListener("change", () => {
+      rowCheckboxes.forEach((input) => {
+        input.checked = selectAll.checked;
+      });
+      syncBulkState();
+    });
+
+    rowCheckboxes.forEach((input) => {
+      input.addEventListener("change", syncBulkState);
+    });
+
+    bulkAction?.addEventListener("change", syncBulkState);
+
+    async function runMutation(query, variables) {
+      const response = await fetch(GRAPHQL_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ query, variables }),
+      });
+      const json = await response.json();
+      if (json.errors?.length) {
+        throw new Error(json.errors[0].message);
+      }
+      return json.data;
+    }
+
+    bulkApply?.addEventListener("click", async () => {
+      const ids = getSelectedIds();
+      const action = bulkAction?.value;
+      if (!ids.length || !action) return;
+
+      if (action === "delete" && !window.confirm(`Delete ${ids.length} post(s)? This cannot be undone.`)) {
+        return;
+      }
+
+      const mutations = {
+        publish: `mutation BulkPublishPosts($ids: [String!]!) { bulkPublishPosts(ids: $ids) { affectedCount } }`,
+        unpublish: `mutation BulkUnpublishPosts($ids: [String!]!) { bulkUnpublishPosts(ids: $ids) { affectedCount } }`,
+        delete: `mutation BulkDeletePosts($ids: [String!]!) { bulkDeletePosts(ids: $ids) { affectedCount } }`,
+      };
+
+      bulkApply.disabled = true;
+      bulkFeedback.textContent = "Applying changes...";
+
+      try {
+        await runMutation(mutations[action], { ids });
+        window.location.reload();
+      } catch (error) {
+        bulkFeedback.textContent = `Error: ${error.message}`;
+        bulkApply.disabled = false;
+      }
+    });
+
+    document.querySelectorAll(".duplicate-post-btn").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const id = button.dataset.postId;
+        if (!id) return;
+        button.disabled = true;
+        const originalText = button.textContent;
+        button.textContent = "Duplicating...";
+
+        try {
+          const data = await runMutation(
+            `mutation DuplicatePost($id: String!) { duplicatePost(id: $id) { id } }`,
+            { id },
+          );
+          window.location.href = `/admin/posts/${data.duplicatePost.id}`;
+        } catch (error) {
+          bulkFeedback.textContent = `Error: ${error.message}`;
+          button.disabled = false;
+          button.textContent = originalText;
+        }
       });
     });
 
-    document.getElementById("delete-cancel")?.addEventListener("click", () => {
-      (document.getElementById("delete-dialog") as HTMLDialogElement).close();
+    document.querySelectorAll(".delete-post-btn").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const id = button.dataset.postId;
+        const title = button.dataset.postTitle || "this post";
+        if (!id || !window.confirm(`Delete \"${title}\"? This cannot be undone.`)) return;
+
+        button.disabled = true;
+        const originalText = button.textContent;
+        button.textContent = "Deleting...";
+
+        try {
+          await runMutation(`mutation DeletePost($id: String!) { deletePost(id: $id) }`, { id });
+          window.location.reload();
+        } catch (error) {
+          bulkFeedback.textContent = `Error: ${error.message}`;
+          button.disabled = false;
+          button.textContent = originalText;
+        }
+      });
     });
 
-    document.getElementById("delete-confirm")?.addEventListener("click", async () => {
-      if (!deletePostId) return;
-      const btn = document.getElementById("delete-confirm") as HTMLButtonElement;
-      btn.textContent = "Deleting...";
-      btn.disabled = true;
-
-      try {
-        const res = await fetch("/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            query: `mutation DeletePost($id: String!) { deletePost(id: $id) }`,
-            variables: { id: deletePostId },
-          }),
-        });
-        const json = await res.json();
-        if (json.errors) throw new Error(json.errors[0].message);
-        window.location.reload();
-      } catch (err: any) {
-        alert(`Error: ${err.message}`);
-        btn.textContent = "Delete";
-        btn.disabled = false;
-      }
-    });
+    syncBulkState();
   </script>
+
+  <style>
+    .posts-toolbar,
+    .posts-summary-row,
+    .pagination-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .posts-toolbar {
+      margin-bottom: 1rem;
+    }
+
+    .posts-toolbar-actions,
+    .pagination-actions {
+      display: inline-flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .posts-filters {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(12rem, 0.8fr) auto;
+      gap: 1rem;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      align-items: end;
+    }
+
+    .posts-search,
+    .posts-sort {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .field-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--color-muted-foreground);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .posts-filter-actions {
+      display: inline-flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .posts-summary-row {
+      margin-bottom: 0.75rem;
+    }
+
+    .posts-table-card {
+      padding: 0;
+      overflow: hidden;
+    }
+
+    .bulk-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.875rem 1rem;
+      border-bottom: 1px solid var(--color-border);
+      background: var(--color-muted);
+      opacity: 0.75;
+    }
+
+    .bulk-bar-active {
+      opacity: 1;
+    }
+
+    .bulk-bar-left,
+    .bulk-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .bulk-select {
+      min-width: 10rem;
+      min-height: 2.5rem;
+    }
+
+    .empty-state {
+      padding: 3rem;
+      text-align: center;
+      color: var(--color-muted-foreground);
+    }
+
+    .posts-table th:first-child,
+    .posts-table td:first-child {
+      padding-left: 1rem;
+      padding-right: 0;
+    }
+
+    .post-title-cell {
+      min-width: 0;
+    }
+
+    .post-title-link {
+      display: inline-block;
+      font-weight: 600;
+      color: var(--color-foreground);
+      text-decoration: none;
+    }
+
+    .post-title-link:hover {
+      color: var(--color-primary);
+    }
+
+    .post-meta-line {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      margin-top: 0.2rem;
+      color: var(--color-muted-foreground);
+      font-size: 0.8125rem;
+      min-width: 0;
+    }
+
+    .post-meta-separator {
+      color: var(--color-border);
+    }
+
+    .row-actions {
+      display: inline-flex;
+      justify-content: flex-end;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      opacity: 0.35;
+      transition: opacity 0.15s ease;
+    }
+
+    .post-row:hover .row-actions,
+    .post-row:focus-within .row-actions {
+      opacity: 1;
+    }
+
+    .row-action {
+      color: var(--color-muted-foreground);
+      font-size: 0.8125rem;
+      text-decoration: none;
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      font: inherit;
+    }
+
+    .row-action:hover {
+      color: var(--color-primary);
+    }
+
+    .row-action-danger:hover {
+      color: var(--color-destructive);
+    }
+
+    .row-action-disabled {
+      opacity: 0.4;
+      cursor: default;
+      pointer-events: none;
+    }
+
+    .pagination-disabled {
+      pointer-events: none;
+      opacity: 0.5;
+    }
+
+    @media (max-width: 900px) {
+      .posts-filters {
+        grid-template-columns: 1fr;
+      }
+
+      .bulk-bar {
+        align-items: flex-start;
+      }
+    }
+  </style>
 </AdminLayout>

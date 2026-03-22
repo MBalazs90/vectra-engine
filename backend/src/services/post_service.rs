@@ -52,6 +52,42 @@ fn serialize_seo_checklist(checklist: Option<SeoChecklistInput>) -> anyhow::Resu
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct PostRevisionSnapshotInput {
+    pub title: String,
+    pub slug: String,
+    pub content_markdown: String,
+    pub excerpt: String,
+    pub category_id: Option<String>,
+    pub tag_ids: Vec<String>,
+    pub seo_checklist: Option<SeoChecklistInput>,
+}
+
+fn row_to_post_revision(row: &Row) -> PostRevision {
+    let seo_checklist = row
+        .get_string("seo_checklist_json")
+        .and_then(|json| serde_json::from_str::<SeoChecklist>(&json).ok());
+    let tag_ids = row
+        .get_string("tag_ids_json")
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .unwrap_or_default();
+
+    PostRevision {
+        id: row.get_string("id").unwrap_or_default(),
+        post_id: row.get_string("post_id").unwrap_or_default(),
+        title: row.get_string("title").unwrap_or_default(),
+        slug: row.get_string("slug").unwrap_or_default(),
+        content_markdown: row.get_string("content_markdown").unwrap_or_default(),
+        excerpt: row.get_string("excerpt").unwrap_or_default(),
+        category_id: row.get_string("category_id"),
+        tag_ids,
+        seo_checklist,
+        source_status: PostStatus::from_str(row.get_str("source_status").unwrap_or("draft")),
+        kind: PostRevisionKind::from_str(row.get_str("revision_kind").unwrap_or("manual")),
+        created_at: row.get_string("created_at").unwrap_or_default(),
+    }
+}
+
 fn row_to_user(row: &Row) -> User {
     User {
         id: row.get_string("id").unwrap_or_default(),
@@ -77,6 +113,18 @@ fn row_to_tag(row: &Row) -> Tag {
         name: row.get_string("name").unwrap_or_default(),
         slug: row.get_string("slug").unwrap_or_default(),
     }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ListPostsOptions {
+    pub status: Option<PostStatus>,
+    pub category_slug: Option<String>,
+    pub tag_slug: Option<String>,
+    pub search: Option<String>,
+    pub sort_field: Option<PostSortField>,
+    pub sort_direction: Option<SortDirection>,
+    pub limit: i64,
+    pub offset: i64,
 }
 
 /// Hydrate a post with its author, category, and tags.
@@ -119,14 +167,180 @@ async fn hydrate_post(db: &DynDb, mut post: Post) -> anyhow::Result<Post> {
     Ok(post)
 }
 
-pub async fn list_posts(
+fn current_category_id(post: &Post) -> Option<String> {
+    post.category.as_ref().map(|category| category.id.clone())
+}
+
+fn current_tag_ids(post: &Post) -> Vec<String> {
+    let mut ids: Vec<String> = post.tags.iter().map(|tag| tag.id.clone()).collect();
+    ids.sort();
+    ids
+}
+
+fn seo_checklist_to_json(checklist: Option<&SeoChecklist>) -> anyhow::Result<Option<String>> {
+    checklist
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(Into::into)
+}
+
+async fn get_post_revision_by_id(
     db: &DynDb,
-    status: Option<PostStatus>,
-    category_slug: Option<String>,
-    tag_slug: Option<String>,
-    limit: i64,
-    offset: i64,
-) -> anyhow::Result<PostConnection> {
+    revision_id: &str,
+) -> anyhow::Result<Option<PostRevision>> {
+    let rows = db
+        .query(
+            "SELECT * FROM post_revisions WHERE id = ?1",
+            vec![DbValue::Text(revision_id.to_string())],
+        )
+        .await?;
+    Ok(rows.first().map(row_to_post_revision))
+}
+
+async fn persist_post_revision(
+    db: &DynDb,
+    post_id: &str,
+    snapshot: &PostRevisionSnapshotInput,
+    source_status: PostStatus,
+    kind: PostRevisionKind,
+) -> anyhow::Result<PostRevision> {
+    let seo_checklist_json = match &snapshot.seo_checklist {
+        Some(checklist) => Some(serde_json::to_string(checklist)?),
+        None => None,
+    };
+    let tag_ids_json = serde_json::to_string(&snapshot.tag_ids)?;
+
+    let revision_id = if kind == PostRevisionKind::Autosave {
+        let existing = db
+            .query(
+                "SELECT id
+                 FROM post_revisions
+                 WHERE post_id = ?1 AND revision_kind = 'autosave'
+                 ORDER BY created_at DESC
+                 LIMIT 1",
+                vec![DbValue::Text(post_id.to_string())],
+            )
+            .await?;
+
+        if let Some(row) = existing.first() {
+            let id = row.get_string("id").unwrap_or_default();
+            db.execute(
+                "UPDATE post_revisions
+                 SET title = ?1,
+                     slug = ?2,
+                     content_markdown = ?3,
+                     excerpt = ?4,
+                     category_id = ?5,
+                     tag_ids_json = ?6,
+                     seo_checklist_json = ?7,
+                     source_status = ?8,
+                     created_at = datetime('now')
+                 WHERE id = ?9",
+                vec![
+                    DbValue::Text(snapshot.title.clone()),
+                    DbValue::Text(snapshot.slug.clone()),
+                    DbValue::Text(snapshot.content_markdown.clone()),
+                    DbValue::Text(snapshot.excerpt.clone()),
+                    snapshot
+                        .category_id
+                        .clone()
+                        .map(DbValue::Text)
+                        .unwrap_or(DbValue::Null),
+                    DbValue::Text(tag_ids_json),
+                    seo_checklist_json
+                        .clone()
+                        .map(DbValue::Text)
+                        .unwrap_or(DbValue::Null),
+                    DbValue::Text(source_status.as_str().to_string()),
+                    DbValue::Text(id.clone()),
+                ],
+            )
+            .await?;
+            id
+        } else {
+            let id = uuid::Uuid::new_v4().to_string();
+            db.execute(
+                "INSERT INTO post_revisions (
+                    id, post_id, title, slug, content_markdown, excerpt,
+                    category_id, tag_ids_json, seo_checklist_json, source_status, revision_kind
+                 ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+                 )",
+                vec![
+                    DbValue::Text(id.clone()),
+                    DbValue::Text(post_id.to_string()),
+                    DbValue::Text(snapshot.title.clone()),
+                    DbValue::Text(snapshot.slug.clone()),
+                    DbValue::Text(snapshot.content_markdown.clone()),
+                    DbValue::Text(snapshot.excerpt.clone()),
+                    snapshot
+                        .category_id
+                        .clone()
+                        .map(DbValue::Text)
+                        .unwrap_or(DbValue::Null),
+                    DbValue::Text(tag_ids_json),
+                    seo_checklist_json
+                        .clone()
+                        .map(DbValue::Text)
+                        .unwrap_or(DbValue::Null),
+                    DbValue::Text(source_status.as_str().to_string()),
+                    DbValue::Text(kind.as_str().to_string()),
+                ],
+            )
+            .await?;
+            id
+        }
+    } else {
+        let id = uuid::Uuid::new_v4().to_string();
+        db.execute(
+            "INSERT INTO post_revisions (
+                id, post_id, title, slug, content_markdown, excerpt,
+                category_id, tag_ids_json, seo_checklist_json, source_status, revision_kind
+             ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+             )",
+            vec![
+                DbValue::Text(id.clone()),
+                DbValue::Text(post_id.to_string()),
+                DbValue::Text(snapshot.title.clone()),
+                DbValue::Text(snapshot.slug.clone()),
+                DbValue::Text(snapshot.content_markdown.clone()),
+                DbValue::Text(snapshot.excerpt.clone()),
+                snapshot
+                    .category_id
+                    .clone()
+                    .map(DbValue::Text)
+                    .unwrap_or(DbValue::Null),
+                DbValue::Text(tag_ids_json),
+                seo_checklist_json
+                    .clone()
+                    .map(DbValue::Text)
+                    .unwrap_or(DbValue::Null),
+                DbValue::Text(source_status.as_str().to_string()),
+                DbValue::Text(kind.as_str().to_string()),
+            ],
+        )
+        .await?;
+        id
+    };
+
+    get_post_revision_by_id(db, &revision_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Revision not found after save"))
+}
+
+pub async fn list_posts(db: &DynDb, options: ListPostsOptions) -> anyhow::Result<PostConnection> {
+    let ListPostsOptions {
+        status,
+        category_slug,
+        tag_slug,
+        search,
+        sort_field,
+        sort_direction,
+        limit,
+        offset,
+    } = options;
+
     let mut where_clauses = vec!["1=1".to_string()];
     let mut params: Vec<DbValue> = vec![];
     let mut param_idx = 1;
@@ -146,6 +360,17 @@ pub async fn list_posts(
         params.push(DbValue::Text(ts.clone()));
         param_idx += 1;
     }
+    if let Some(search) = search
+        .as_ref()
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    {
+        where_clauses.push(format!(
+            "(p.title LIKE ?{param_idx} OR p.slug LIKE ?{param_idx} OR p.excerpt LIKE ?{param_idx})"
+        ));
+        params.push(DbValue::Text(format!("%{search}%")));
+        param_idx += 1;
+    }
 
     let where_sql = where_clauses.join(" AND ");
 
@@ -158,6 +383,18 @@ pub async fn list_posts(
         "JOIN post_tags pt ON pt.post_id = p.id JOIN tags t ON t.id = pt.tag_id"
     } else {
         ""
+    };
+
+    let sort_column = match sort_field.unwrap_or(PostSortField::UpdatedAt) {
+        PostSortField::CreatedAt => "p.created_at",
+        PostSortField::UpdatedAt => "p.updated_at",
+        PostSortField::PublishedAt => "COALESCE(p.published_at, '')",
+        PostSortField::Title => "LOWER(p.title)",
+        PostSortField::Status => "p.status",
+    };
+    let sort_dir = match sort_direction.unwrap_or(SortDirection::Desc) {
+        SortDirection::Asc => "ASC",
+        SortDirection::Desc => "DESC",
     };
 
     // Count
@@ -175,7 +412,7 @@ pub async fn list_posts(
     params.push(DbValue::Integer(offset));
     let query_sql = format!(
         "SELECT DISTINCT p.* FROM posts p {join_sql} {tag_join} WHERE {where_sql}
-         ORDER BY p.created_at DESC LIMIT ?{param_idx} OFFSET ?{}",
+         ORDER BY {sort_column} {sort_dir}, p.updated_at DESC LIMIT ?{param_idx} OFFSET ?{}",
         param_idx + 1
     );
 
@@ -192,6 +429,67 @@ pub async fn list_posts(
         total_count,
         has_next_page,
     })
+}
+
+pub async fn duplicate_post(db: &DynDb, id: &str) -> anyhow::Result<Post> {
+    let existing = get_post_by_id(db, id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Post not found"))?;
+
+    let duplicate_title = format!("{} (Copy)", existing.title);
+    let duplicate_slug = suggest_available_post_slug(db, &existing.slug, None).await?;
+    let duplicate_id = uuid::Uuid::new_v4().to_string();
+    let seo_checklist = existing
+        .seo_checklist
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()?;
+    let author_id = existing
+        .author
+        .as_ref()
+        .map(|author| author.id.clone())
+        .ok_or_else(|| anyhow::anyhow!("Post author missing"))?;
+
+    db.execute(
+        "INSERT INTO posts (
+            id, title, slug, content_markdown, content_html, excerpt, status,
+            author_id, category_id, seo_checklist_json, created_at, updated_at
+         ) VALUES (
+            ?1, ?2, ?3, ?4, ?5, ?6, 'draft',
+            ?7, ?8, ?9, datetime('now'), datetime('now')
+         )",
+        vec![
+            DbValue::Text(duplicate_id.clone()),
+            DbValue::Text(duplicate_title),
+            DbValue::Text(duplicate_slug),
+            DbValue::Text(existing.content_markdown.clone()),
+            DbValue::Text(existing.content_html.clone()),
+            DbValue::Text(existing.excerpt.clone()),
+            DbValue::Text(author_id),
+            existing
+                .category
+                .as_ref()
+                .map(|category| DbValue::Text(category.id.clone()))
+                .unwrap_or(DbValue::Null),
+            seo_checklist.map(DbValue::Text).unwrap_or(DbValue::Null),
+        ],
+    )
+    .await?;
+
+    for tag in existing.tags {
+        db.execute(
+            "INSERT INTO post_tags (post_id, tag_id) VALUES (?1, ?2)",
+            vec![
+                DbValue::Text(duplicate_id.clone()),
+                DbValue::Text(tag.id.clone()),
+            ],
+        )
+        .await?;
+    }
+
+    get_post_by_id(db, &duplicate_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Failed to fetch duplicated post"))
 }
 
 pub async fn get_post_by_slug(db: &DynDb, slug: &str) -> anyhow::Result<Option<Post>> {
@@ -218,6 +516,72 @@ pub async fn get_post_by_id(db: &DynDb, id: &str) -> anyhow::Result<Option<Post>
         Some(row) => Ok(Some(hydrate_post(db, row_to_post(row)).await?)),
         None => Ok(None),
     }
+}
+
+pub async fn list_post_revisions(
+    db: &DynDb,
+    post_id: &str,
+    limit: i64,
+) -> anyhow::Result<Vec<PostRevision>> {
+    let rows = db
+        .query(
+            "SELECT *
+             FROM post_revisions
+             WHERE post_id = ?1
+             ORDER BY created_at DESC
+             LIMIT ?2",
+            vec![
+                DbValue::Text(post_id.to_string()),
+                DbValue::Integer(limit.max(1)),
+            ],
+        )
+        .await?;
+    Ok(rows.iter().map(row_to_post_revision).collect())
+}
+
+pub async fn save_post_revision(
+    db: &DynDb,
+    id: &str,
+    input: UpdatePostInput,
+    kind: PostRevisionKind,
+) -> anyhow::Result<PostRevision> {
+    let existing = get_post_by_id(db, id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Post not found"))?;
+    let existing_title = existing.title.clone();
+    let existing_slug = existing.slug.clone();
+    let existing_content_markdown = existing.content_markdown.clone();
+    let existing_excerpt = existing.excerpt.clone();
+    let existing_category_id = current_category_id(&existing);
+    let existing_tag_ids = current_tag_ids(&existing);
+    let existing_seo_checklist =
+        existing
+            .seo_checklist
+            .as_ref()
+            .map(|checklist| SeoChecklistInput {
+                intent_covered: checklist.intent_covered,
+                original_insight: checklist.original_insight,
+                firsthand_experience: checklist.firsthand_experience,
+                evidence_and_sources: checklist.evidence_and_sources,
+                clear_title_and_description: checklist.clear_title_and_description,
+                internal_links_added: checklist.internal_links_added,
+                notes: checklist.notes.clone(),
+            });
+
+    let snapshot = PostRevisionSnapshotInput {
+        title: input.title.unwrap_or(existing_title),
+        slug: input.slug.unwrap_or(existing_slug),
+        content_markdown: input.content_markdown.unwrap_or(existing_content_markdown),
+        excerpt: input.excerpt.unwrap_or(existing_excerpt),
+        category_id: input.category_id.or(existing_category_id),
+        tag_ids: input.tag_ids.unwrap_or(existing_tag_ids),
+        seo_checklist: match input.seo_checklist {
+            Some(checklist) => Some(checklist),
+            None => existing_seo_checklist,
+        },
+    };
+
+    persist_post_revision(db, id, &snapshot, existing.status, kind).await
 }
 
 pub async fn post_slug_taken(
@@ -312,20 +676,65 @@ pub async fn update_post(db: &DynDb, id: &str, input: UpdatePostInput) -> anyhow
     let existing = get_post_by_id(db, id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Post not found"))?;
+    let existing_title = existing.title.clone();
+    let existing_slug = existing.slug.clone();
+    let existing_content_markdown = existing.content_markdown.clone();
+    let existing_excerpt = existing.excerpt.clone();
+    let existing_category_id = current_category_id(&existing);
+    let existing_tag_ids = current_tag_ids(&existing);
+    let existing_seo_checklist = seo_checklist_to_json(existing.seo_checklist.as_ref())?;
 
-    let title = input.title.unwrap_or(existing.title);
-    let slug = input.slug.unwrap_or(existing.slug);
-    let content_md = input.content_markdown.unwrap_or(existing.content_markdown);
+    let title = input.title.unwrap_or(existing_title.clone());
+    let slug = input.slug.unwrap_or(existing_slug.clone());
+    let content_md = input
+        .content_markdown
+        .unwrap_or(existing_content_markdown.clone());
     let html = render_html(&content_md);
-    let excerpt = input.excerpt.unwrap_or(existing.excerpt);
+    let excerpt = input.excerpt.unwrap_or(existing_excerpt.clone());
+    let category_id = input.category_id.or(existing_category_id.clone());
+    let mut tag_ids = input.tag_ids.unwrap_or_else(|| existing_tag_ids.clone());
+    tag_ids.sort();
     let seo_checklist = match input.seo_checklist {
         Some(checklist) => Some(serde_json::to_string(&checklist)?),
-        None => existing
-            .seo_checklist
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?,
+        None => existing_seo_checklist.clone(),
     };
+    let has_changes = title != existing.title
+        || slug != existing.slug
+        || content_md != existing.content_markdown
+        || excerpt != existing.excerpt
+        || category_id != existing_category_id
+        || tag_ids != existing_tag_ids
+        || seo_checklist != existing_seo_checklist;
+
+    if existing.status == PostStatus::Published && has_changes {
+        persist_post_revision(
+            db,
+            id,
+            &PostRevisionSnapshotInput {
+                title: existing.title.clone(),
+                slug: existing.slug.clone(),
+                content_markdown: existing.content_markdown.clone(),
+                excerpt: existing.excerpt.clone(),
+                category_id: current_category_id(&existing),
+                tag_ids: current_tag_ids(&existing),
+                seo_checklist: existing
+                    .seo_checklist
+                    .as_ref()
+                    .map(|checklist| SeoChecklistInput {
+                        intent_covered: checklist.intent_covered,
+                        original_insight: checklist.original_insight,
+                        firsthand_experience: checklist.firsthand_experience,
+                        evidence_and_sources: checklist.evidence_and_sources,
+                        clear_title_and_description: checklist.clear_title_and_description,
+                        internal_links_added: checklist.internal_links_added,
+                        notes: checklist.notes.clone(),
+                    }),
+            },
+            existing.status,
+            PostRevisionKind::Manual,
+        )
+        .await?;
+    }
 
     db.execute(
         "UPDATE posts SET title = ?1, slug = ?2, content_markdown = ?3, content_html = ?4,
@@ -336,12 +745,7 @@ pub async fn update_post(db: &DynDb, id: &str, input: UpdatePostInput) -> anyhow
             DbValue::Text(content_md),
             DbValue::Text(html),
             DbValue::Text(excerpt),
-            input.category_id.map_or(
-                existing
-                    .category
-                    .map_or(DbValue::Null, |c| DbValue::Text(c.id)),
-                DbValue::Text,
-            ),
+            category_id.clone().map(DbValue::Text).unwrap_or(DbValue::Null),
             seo_checklist.map_or(DbValue::Null, DbValue::Text),
             DbValue::Text(id.to_string()),
         ],
@@ -349,19 +753,17 @@ pub async fn update_post(db: &DynDb, id: &str, input: UpdatePostInput) -> anyhow
     .await?;
 
     // Update tags if provided
-    if let Some(tag_ids) = input.tag_ids {
+    db.execute(
+        "DELETE FROM post_tags WHERE post_id = ?1",
+        vec![DbValue::Text(id.to_string())],
+    )
+    .await?;
+    for tag_id in tag_ids {
         db.execute(
-            "DELETE FROM post_tags WHERE post_id = ?1",
-            vec![DbValue::Text(id.to_string())],
+            "INSERT INTO post_tags (post_id, tag_id) VALUES (?1, ?2)",
+            vec![DbValue::Text(id.to_string()), DbValue::Text(tag_id)],
         )
         .await?;
-        for tag_id in tag_ids {
-            db.execute(
-                "INSERT INTO post_tags (post_id, tag_id) VALUES (?1, ?2)",
-                vec![DbValue::Text(id.to_string()), DbValue::Text(tag_id)],
-            )
-            .await?;
-        }
     }
 
     get_post_by_id(db, id)
@@ -379,6 +781,33 @@ pub async fn delete_post(db: &DynDb, id: &str) -> anyhow::Result<bool> {
     Ok(affected > 0)
 }
 
+pub async fn bulk_delete_posts(db: &DynDb, ids: &[String]) -> anyhow::Result<i64> {
+    let mut affected = 0;
+    for id in ids {
+        if delete_post(db, id).await? {
+            affected += 1;
+        }
+    }
+    Ok(affected)
+}
+
+pub async fn schedule_post(db: &DynDb, id: &str, publish_at: &str) -> anyhow::Result<Post> {
+    db.execute(
+        "UPDATE posts
+         SET status = 'scheduled', published_at = ?1, updated_at = datetime('now')
+         WHERE id = ?2",
+        vec![
+            DbValue::Text(publish_at.to_string()),
+            DbValue::Text(id.to_string()),
+        ],
+    )
+    .await?;
+
+    get_post_by_id(db, id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Post not found"))
+}
+
 pub async fn publish_post(db: &DynDb, id: &str) -> anyhow::Result<Post> {
     db.execute(
         "UPDATE posts SET status = 'published', published_at = datetime('now'), updated_at = datetime('now') WHERE id = ?1",
@@ -391,6 +820,50 @@ pub async fn publish_post(db: &DynDb, id: &str) -> anyhow::Result<Post> {
         .ok_or_else(|| anyhow::anyhow!("Post not found"))
 }
 
+pub async fn bulk_publish_posts(db: &DynDb, ids: &[String]) -> anyhow::Result<i64> {
+    let mut affected = 0;
+    for id in ids {
+        publish_post(db, id).await?;
+        affected += 1;
+    }
+    Ok(affected)
+}
+
+pub async fn publish_due_scheduled_posts(db: &DynDb) -> anyhow::Result<Vec<Post>> {
+    let rows = db
+        .query(
+            "SELECT id
+             FROM posts
+             WHERE status = 'scheduled'
+               AND published_at IS NOT NULL
+               AND published_at <= datetime('now')
+             ORDER BY published_at ASC",
+            vec![],
+        )
+        .await?;
+
+    let mut published = Vec::new();
+    for row in rows {
+        let Some(id) = row.get_string("id") else {
+            continue;
+        };
+
+        db.execute(
+            "UPDATE posts
+             SET status = 'published', updated_at = datetime('now')
+             WHERE id = ?1 AND status = 'scheduled'",
+            vec![DbValue::Text(id.clone())],
+        )
+        .await?;
+
+        if let Some(post) = get_post_by_id(db, &id).await? {
+            published.push(post);
+        }
+    }
+
+    Ok(published)
+}
+
 pub async fn unpublish_post(db: &DynDb, id: &str) -> anyhow::Result<Post> {
     db.execute(
         "UPDATE posts SET status = 'draft', published_at = NULL, updated_at = datetime('now') WHERE id = ?1",
@@ -401,6 +874,15 @@ pub async fn unpublish_post(db: &DynDb, id: &str) -> anyhow::Result<Post> {
     get_post_by_id(db, id)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Post not found"))
+}
+
+pub async fn bulk_unpublish_posts(db: &DynDb, ids: &[String]) -> anyhow::Result<i64> {
+    let mut affected = 0;
+    for id in ids {
+        unpublish_post(db, id).await?;
+        affected += 1;
+    }
+    Ok(affected)
 }
 
 // Category operations

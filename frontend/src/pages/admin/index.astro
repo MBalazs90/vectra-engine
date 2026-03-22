@@ -15,11 +15,13 @@ let dashboard: any = {
   counts: {
     totalPosts: 0,
     publishedPosts: 0,
+    scheduledPosts: 0,
     draftPosts: 0,
     categories: 0,
     tags: 0,
   },
   recentDrafts: [],
+  recentScheduled: [],
   recentPublished: [],
   traffic: {
     totalViews: 0,
@@ -64,6 +66,12 @@ const statCards = [
     value: dashboard.counts.draftPosts,
     detail: "Ready for editing",
     tone: "warning",
+  },
+  {
+    label: "Scheduled",
+    value: dashboard.counts.scheduledPosts,
+    detail: "Queued for publication",
+    tone: dashboard.counts.scheduledPosts > 0 ? "warning" : undefined,
   },
   {
     label: "Categories",
@@ -124,7 +132,7 @@ function healthTone(ok: boolean) {
 ---
 
 <AdminLayout title="Dashboard" description="Content, traffic, and system health at a glance." user={user}>
-  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4 mb-6">
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-4 mb-6">
     {statCards.map((stat) => (
       <div class="card">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;">
@@ -218,6 +226,74 @@ function healthTone(ok: boolean) {
         </button>
         <input type="file" id="dashboard-image-input" accept="image/*" style="display:none;" />
         <p id="dashboard-upload-status" style="margin:0;font-size:0.75rem;color:var(--color-muted-foreground);"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 xl:grid-cols-[1.3fr_1fr] gap-6 mb-6">
+    <div class="card" style="padding: 0;">
+      <div style="padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--color-border);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+          <div>
+            <h2 class="text-base font-semibold">Scheduled Queue</h2>
+            <p class="text-xs text-[var(--color-muted-foreground)] mt-0.5">
+              Posts that are queued for future publication.
+            </p>
+          </div>
+          <a href="/admin/posts?status=scheduled" class="btn-secondary" style="min-height:auto;padding:0.35rem 0.6rem;">Open Queue</a>
+        </div>
+      </div>
+
+      {dashboard.recentScheduled.length === 0 ? (
+        <div style="padding: 2rem 1.5rem; color: var(--color-muted-foreground);">
+          No scheduled posts right now.
+        </div>
+      ) : (
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Publishes</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dashboard.recentScheduled.map((post: any) => (
+              <tr>
+                <td>
+                  <div style="font-weight:600;">{post.title}</div>
+                  <div style="font-size:0.75rem;color:var(--color-muted-foreground);margin-top:0.25rem;">
+                    /posts/{post.slug}
+                  </div>
+                </td>
+                <td class="text-[var(--color-muted-foreground)]">{formatDate(post.publishedAt)}</td>
+                <td>
+                  <div style="display:flex;gap:0.5rem;justify-content:flex-end;">
+                    <a href={`/admin/posts/${post.id}`} class="btn-secondary" style="min-height:auto;padding:0.35rem 0.6rem;">Edit</a>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+
+    <div class="card">
+      <h2 class="text-base font-semibold">Publishing Queue</h2>
+      <div style="display:grid;gap:0.75rem;margin-top:1rem;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+          <div>
+            <div style="font-size:0.875rem;font-weight:600;">Queued posts</div>
+            <div style="font-size:0.75rem;color:var(--color-muted-foreground);">
+              Background worker checks due posts every 15 seconds.
+            </div>
+          </div>
+          <span class="badge badge-warning">{dashboard.counts.scheduledPosts}</span>
+        </div>
+        <div style="font-size:0.8125rem;color:var(--color-muted-foreground);line-height:1.6;">
+          Scheduled timestamps are stored on the post and promoted to published status by the backend worker.
+        </div>
       </div>
     </div>
   </div>

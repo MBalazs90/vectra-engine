@@ -16,7 +16,7 @@ async-graphql = "7"
 async-graphql-axum = "7"
 
 # Database
-libsql = "0.6"
+libsql = { version = "0.9.30", default-features = false, features = ["core"] }
 
 # Auth
 webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation"] }

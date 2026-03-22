@@ -15,6 +15,36 @@ if (!user) return Astro.redirect(loginUrl());
     <button class="btn-secondary period-btn" data-days="90" style="min-height: auto; padding: 0.375rem 0.75rem; font-size: 0.75rem;">90 days</button>
   </div>
 
+  <div class="card" style="padding: 1rem; margin-bottom: 1.5rem;">
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+      <div>
+        <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.4rem;">
+          <h3 style="font-size: 0.875rem; font-weight: 600; margin:0;">Ingestion Health</h3>
+          <span id="health-badge" style="display:inline-flex; align-items:center; border-radius:999px; padding:0.2rem 0.55rem; font-size:0.7rem; font-weight:600; background:var(--color-muted); color:var(--color-muted-foreground);">Checking</span>
+        </div>
+        <p id="health-message" style="margin:0; color:var(--color-muted-foreground); font-size:0.8125rem;">Checking analytics pipeline...</p>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(2, minmax(10rem, 1fr)); gap:0.75rem 1rem; min-width:min(100%, 24rem); font-size:0.8125rem;">
+        <div>
+          <div style="color:var(--color-muted-foreground);">All-time page views</div>
+          <div id="health-total-views" style="font-weight:600;">—</div>
+        </div>
+        <div>
+          <div style="color:var(--color-muted-foreground);">All-time web vitals</div>
+          <div id="health-total-vitals" style="font-weight:600;">—</div>
+        </div>
+        <div>
+          <div style="color:var(--color-muted-foreground);">Last page view</div>
+          <div id="health-last-view" style="font-weight:600;">—</div>
+        </div>
+        <div>
+          <div style="color:var(--color-muted-foreground);">Last web vital</div>
+          <div id="health-last-vital" style="font-weight:600;">—</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Summary cards -->
   <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.5rem;">
     <div class="card">
@@ -119,12 +149,57 @@ if (!user) return Astro.redirect(loginUrl());
 
         // Web vitals
         drawWebVitals(data.webVitals || []);
+
+        // Health
+        drawHealth(data.health || {});
       } catch (err) {
         document.getElementById("stat-views").textContent = "—";
         document.getElementById("stat-uniques").textContent = "—";
         document.getElementById("stat-readtime").textContent = "—";
         document.getElementById("web-vitals-body").innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--color-muted-foreground);padding:2rem;">Unable to load metrics.</td></tr>';
+        drawHealth({
+          status: "error",
+          message: "Unable to load analytics health.",
+          total_page_views: 0,
+          total_web_vitals: 0
+        });
       }
+    }
+
+    function formatHealthDate(value) {
+      if (!value) return "Never";
+      var date = new Date(value.replace(" ", "T") + "Z");
+      if (Number.isNaN(date.getTime())) return value;
+      return date.toLocaleString();
+    }
+
+    function drawHealth(health) {
+      var badge = document.getElementById("health-badge");
+      var message = document.getElementById("health-message");
+      var totalViews = document.getElementById("health-total-views");
+      var totalVitals = document.getElementById("health-total-vitals");
+      var lastView = document.getElementById("health-last-view");
+      var lastVital = document.getElementById("health-last-vital");
+
+      var status = health.status || "unknown";
+      var label = status.charAt(0).toUpperCase() + status.slice(1);
+      var tone = {
+        healthy: ["rgba(22, 163, 74, 0.12)", "#166534"],
+        partial: ["rgba(217, 119, 6, 0.12)", "#92400e"],
+        empty: ["rgba(59, 130, 246, 0.12)", "#1d4ed8"],
+        misconfigured: ["rgba(220, 38, 38, 0.12)", "#b91c1c"],
+        error: ["rgba(220, 38, 38, 0.12)", "#b91c1c"],
+        unknown: ["var(--color-muted)", "var(--color-muted-foreground)"]
+      }[status] || ["var(--color-muted)", "var(--color-muted-foreground)"];
+
+      badge.textContent = label;
+      badge.style.background = tone[0];
+      badge.style.color = tone[1];
+      message.textContent = health.message || "Analytics health is unavailable.";
+      totalViews.textContent = (health.total_page_views || 0).toLocaleString();
+      totalVitals.textContent = (health.total_web_vitals || 0).toLocaleString();
+      lastView.textContent = formatHealthDate(health.last_page_view_at);
+      lastVital.textContent = formatHealthDate(health.last_web_vital_at);
     }
 
     function drawChart(daily) {

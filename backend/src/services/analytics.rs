@@ -141,6 +141,18 @@ pub struct TrafficSummary {
     pub avg_read_time: f64,
 }
 
+#[derive(Debug, serde::Serialize)]
+pub struct AnalyticsHealth {
+    pub page_views_table_exists: bool,
+    pub web_vitals_table_exists: bool,
+    pub total_page_views: i64,
+    pub total_web_vitals: i64,
+    pub last_page_view_at: Option<String>,
+    pub last_web_vital_at: Option<String>,
+    pub status: String,
+    pub message: String,
+}
+
 /// Get daily stats for the last N days.
 pub async fn daily_stats(db: &DynDb, days: i64) -> anyhow::Result<Vec<DailyStat>> {
     let rows = db
@@ -284,4 +296,93 @@ pub async fn web_vitals_stats(db: &DynDb, days: i64) -> anyhow::Result<Vec<WebVi
             poor_count: r.get_i64("poor_count").unwrap_or(0),
         })
         .collect())
+}
+
+pub async fn health(db: &DynDb) -> anyhow::Result<AnalyticsHealth> {
+    let table_rows = db
+        .query(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'table' AND name IN ('page_views', 'web_vitals')",
+            vec![],
+        )
+        .await?;
+
+    let page_views_table_exists = table_rows
+        .iter()
+        .any(|row| row.get_str("name") == Some("page_views"));
+    let web_vitals_table_exists = table_rows
+        .iter()
+        .any(|row| row.get_str("name") == Some("web_vitals"));
+
+    if !page_views_table_exists || !web_vitals_table_exists {
+        return Ok(AnalyticsHealth {
+            page_views_table_exists,
+            web_vitals_table_exists,
+            total_page_views: 0,
+            total_web_vitals: 0,
+            last_page_view_at: None,
+            last_web_vital_at: None,
+            status: "misconfigured".to_string(),
+            message: "Analytics tables are missing. Production migrations likely have not run."
+                .to_string(),
+        });
+    }
+
+    let page_view_row = db
+        .query(
+            "SELECT COUNT(*) as total_views, MAX(created_at) as last_seen FROM page_views",
+            vec![],
+        )
+        .await?;
+    let web_vital_row = db
+        .query(
+            "SELECT COUNT(*) as total_vitals, MAX(created_at) as last_seen FROM web_vitals",
+            vec![],
+        )
+        .await?;
+
+    let total_page_views = page_view_row
+        .first()
+        .and_then(|row| row.get_i64("total_views"))
+        .unwrap_or(0);
+    let last_page_view_at = page_view_row
+        .first()
+        .and_then(|row| row.get_string("last_seen"));
+
+    let total_web_vitals = web_vital_row
+        .first()
+        .and_then(|row| row.get_i64("total_vitals"))
+        .unwrap_or(0);
+    let last_web_vital_at = web_vital_row
+        .first()
+        .and_then(|row| row.get_string("last_seen"));
+
+    let (status, message) = if total_page_views == 0 {
+        (
+            "empty".to_string(),
+            "Tracking is configured, but no page views have been recorded yet.".to_string(),
+        )
+    } else if total_web_vitals == 0 {
+        (
+            "partial".to_string(),
+            "Page views are recording, but no field Web Vitals samples have arrived yet."
+                .to_string(),
+        )
+    } else {
+        (
+            "healthy".to_string(),
+            "Analytics ingestion is working and data is being recorded.".to_string(),
+        )
+    };
+
+    Ok(AnalyticsHealth {
+        page_views_table_exists,
+        web_vitals_table_exists,
+        total_page_views,
+        total_web_vitals,
+        last_page_view_at,
+        last_web_vital_at,
+        status,
+        message,
+    })
 }

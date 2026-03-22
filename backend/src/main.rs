@@ -122,7 +122,7 @@ async fn track_pageview(
     let hash = services::analytics::visitor_hash(&ip, &ua);
 
     if let (Some(metric_name), Some(metric_value)) = (metric_name, metric_value) {
-        let _ = services::analytics::record_web_vital(
+        if let Err(err) = services::analytics::record_web_vital(
             &db,
             path,
             &hash,
@@ -130,13 +130,30 @@ async fn track_pageview(
             metric_value,
             rating,
         )
-        .await;
+        .await
+        {
+            tracing::error!(
+                path,
+                metric_name,
+                metric_value,
+                rating,
+                error = %err,
+                "Failed to record web vital"
+            );
+            return axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+        }
     } else if read_time > 0 {
         // Update read time for existing view
-        let _ = services::analytics::update_read_time(&db, path, &hash, read_time).await;
+        if let Err(err) = services::analytics::update_read_time(&db, path, &hash, read_time).await {
+            tracing::error!(path, read_time, error = %err, "Failed to update analytics read time");
+            return axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+        }
     } else {
         // New pageview
-        let _ = services::analytics::record_view(&db, path, &hash, &country).await;
+        if let Err(err) = services::analytics::record_view(&db, path, &hash, &country).await {
+            tracing::error!(path, country, error = %err, "Failed to record page view");
+            return axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+        }
     }
 
     axum::http::StatusCode::NO_CONTENT
@@ -179,34 +196,40 @@ async fn get_analytics(
     let web_vitals = services::analytics::web_vitals_stats(&db, days)
         .await
         .unwrap_or_default();
-
-    let total_views: i64 = daily.iter().map(|d| d.views).sum();
-    let total_uniques: i64 = daily.iter().map(|d| d.unique_visitors).sum();
-    let avg_read: f64 = {
-        let vals: Vec<f64> = daily
-            .iter()
-            .filter(|d| d.avg_read_time > 0.0)
-            .map(|d| d.avg_read_time)
-            .collect();
-        if vals.is_empty() {
-            0.0
-        } else {
-            vals.iter().sum::<f64>() / vals.len() as f64
-        }
-    };
+    let summary = services::analytics::traffic_summary(&db, days)
+        .await
+        .unwrap_or(services::analytics::TrafficSummary {
+            total_views: 0,
+            unique_visitors: 0,
+            avg_read_time: 0.0,
+        });
+    let health =
+        services::analytics::health(&db)
+            .await
+            .unwrap_or(services::analytics::AnalyticsHealth {
+                page_views_table_exists: false,
+                web_vitals_table_exists: false,
+                total_page_views: 0,
+                total_web_vitals: 0,
+                last_page_view_at: None,
+                last_web_vital_at: None,
+                status: "error".to_string(),
+                message: "Unable to inspect analytics health.".to_string(),
+            });
 
     (
         axum::http::StatusCode::OK,
         Json(serde_json::json!({
             "summary": {
-                "totalViews": total_views,
-                "uniqueVisitors": total_uniques,
-                "avgReadTime": (avg_read * 10.0).round() / 10.0,
+                "totalViews": summary.total_views,
+                "uniqueVisitors": summary.unique_visitors,
+                "avgReadTime": (summary.avg_read_time * 10.0).round() / 10.0,
             },
             "daily": daily,
             "countries": countries,
             "topPages": pages,
             "webVitals": web_vitals,
+            "health": health,
         })),
     )
 }

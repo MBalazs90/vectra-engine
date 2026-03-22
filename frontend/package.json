@@ -23,6 +23,9 @@
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3"
   },
+  "overrides": {
+    "fast-xml-parser": "5.5.8"
+  },
   "devDependencies": {
     "@types/node": "^25.5.0"
   }
